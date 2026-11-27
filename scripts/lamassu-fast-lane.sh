@@ -165,7 +165,7 @@ function usage() {
     echo " -l, --local-chart-path       Path to the local chart folder"
     echo " -ip, --gateway-ip            IP address to set as the Envoy Gateway address (overrides auto-detected host IPs)"
     echo " --otel                       Deploy Victoria Logs, VictoriaTraces, Jaeger & an OTel Collector (fan-out) and configure OpenTelemetry in supported Lamassu services (AWS Connector, authz, wfx and the UI are not instrumented)"
-    echo " --development               Development mode: Keycloak lamassu user is fully provisioned (FIXED lamassu/lamassu password that is never rotated, no first-login profile/password steps) and the frontend client accepts any redirect URI/web origin. NOT for production"
+    echo " --development               Enables the UI terminal, fully provisions the Keycloak lamassu user (FIXED lamassu/lamassu password that is never rotated, no first-login profile/password steps), and allows any redirect URI/web origin for the frontend client. NOT for production"
     echo " --sample-data                Populate Lamassu with sample data (CAs, profiles, certificates, DMS, devices) after installation"
     echo " --softhsm-chart-path         Path to the local SoftHSM chart folder. Default: charts/softhsm in this repository"
     echo " --with-hsm                   Install SoftHSM and NetHSM, and configure Lamassu KMS to use PKCS#11 (NetHSM is skipped on ARM clusters, amd64-only image)"
@@ -843,6 +843,7 @@ else
     yq -i '.tls.type = "certManager"' lamassu.yaml
     yq -i '.tls.certManagerOptions.issuer = ""' lamassu.yaml
     yq -i '.tls.certManagerOptions.certSpec.commonName = (env(DOMAIN))' lamassu.yaml
+    yq -i '.tls.certManagerOptions.certSpec.hostnames = [env(DOMAIN)]' lamassu.yaml
     yq -i '.tls.certManagerOptions.certSpec.addresses = (env(IP_LIST) | split(" "))' lamassu.yaml
 fi
 
@@ -868,6 +869,10 @@ fi
         .amqp.usernameKey = "username" |
         .amqp.passwordKey = "password"
     ' lamassu.yaml
+
+    if [ "$DEVELOPMENT" = true ]; then
+        yq -i '.services.ui.terminal.enabled = true' lamassu.yaml
+    fi
 
     if [ "$OTEL" = true ]; then
         yq -i '.observability.enabled = true' lamassu.yaml
