@@ -489,7 +489,9 @@ services:
             - claim: "realm_access.roles"
               operator: "contains"
               value: "pki-admin"
-  # -- AWS connector instances keyed by stable connector ID.
+  # -- AWS connector instances keyed by stable connector ID. Each instance may
+  #    set credentialsSecret alongside credentials to source AWS SDK credentials
+  #    from a Kubernetes Secret.
   connectors: {}
 connectivityTest:
   # -- Image for the `helm test` connectivity-check hook. The public,

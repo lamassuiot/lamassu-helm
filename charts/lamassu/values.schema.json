@@ -369,7 +369,8 @@
                 "required": ["type", "image"],
                 "properties": {
                   "type": { "type": "string", "minLength": 1 },
-                  "securityContext": { "$ref": "#/definitions/connectorSecurityContext" }
+                  "securityContext": { "$ref": "#/definitions/connectorSecurityContext" },
+                  "credentialsSecret": { "$ref": "#/definitions/awsCredentialsSecret" }
                 }
               }
             ]
@@ -419,6 +420,29 @@
   "definitions": {
     "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
     "stringMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "awsCredentialsSecret": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^(|[a-z0-9]([-a-z0-9.]*[a-z0-9])?)$"
+        },
+        "accessKeyIDKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "secretAccessKeyKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "sessionTokenKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
     "imagePullSecrets": {
       "type": "array",
       "items": {

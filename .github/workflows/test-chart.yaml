@@ -172,6 +172,53 @@ jobs:
           grep -q 'name: LAMASSU_AMQP_PASSWORD' /tmp/lamassu-secret-rendered.yaml
           grep -q 'name: LAMASSU_SMTP_PASSWORD' /tmp/lamassu-secret-rendered.yaml
 
+          cat >/tmp/lamassu-aws-secret-values.yaml <<'EOF'
+          services:
+            connectors:
+              aws-production:
+                type: awsiot
+                image: ghcr.io/lamassuiot/lamassu-aws-connector:dev-v4
+                credentials:
+                  auth_method: default
+                  region: eu-west-1
+                  access_key_id: INLINE_CONNECTOR_ACCESS_KEY
+                  secret_access_key: INLINE_CONNECTOR_SECRET_KEY
+                  session_token: INLINE_CONNECTOR_SESSION_TOKEN
+                credentialsSecret:
+                  name: lamassu-connector-aws
+                  accessKeyIDKey: connector-access-key
+                  secretAccessKeyKey: connector-secret-key
+                  sessionTokenKey: connector-session-token
+          EOF
+
+          helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f /tmp/lamassu-aws-secret-values.yaml \
+            >/tmp/lamassu-aws-secret-rendered.yaml
+
+          for mapping in AWS_ACCESS_KEY_ID:connector-access-key AWS_SECRET_ACCESS_KEY:connector-secret-key AWS_SESSION_TOKEN:connector-session-token; do
+            env_name=${mapping%%:*}
+            secret_key=${mapping#*:}
+            env_block=$(grep -F -A4 -- "- name: $env_name" /tmp/lamassu-aws-secret-rendered.yaml)
+            grep -Fq 'name: "lamassu-connector-aws"' <<<"$env_block"
+            grep -Fq "key: \"$secret_key\"" <<<"$env_block"
+          done
+
+          if grep -Eq 'INLINE_CONNECTOR_|credentialsSecret|access_key_id_env:|secret_access_key_env:' /tmp/lamassu-aws-secret-rendered.yaml; then
+            echo "Unexpected AWS credential fields in rendered manifests"
+            exit 1
+          fi
+
+          if helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f /tmp/lamassu-aws-secret-values.yaml \
+            --set services.connectors.aws-production.credentials.auth_method=static \
+            >/tmp/lamassu-aws-static-error.txt 2>&1; then
+            echo "Connector credentialsSecret must not be accepted with static auth"
+            exit 1
+          fi
+          grep -Fq 'credentialsSecret requires credentials.auth_method: default' /tmp/lamassu-aws-static-error.txt
+
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
             --set services.authz.credentials.pki.database=pki \
@@ -298,7 +345,7 @@ jobs:
             echo "Database migration received unrelated AMQP or SMTP credentials"
             exit 1
           fi
-
+        
       - name: Verify CA-to-KMS migration ConfigMap sources
         if: steps.list-changed.outputs.changed == 'true'
         run: |
