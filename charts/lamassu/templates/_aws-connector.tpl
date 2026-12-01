@@ -34,12 +34,12 @@ ca_client:
 
 connector_id: {{ .connectorID }}
 aws_config:
-  {{- $credentials := deepCopy (.instance.credentials | default dict) -}}
+  {{- $credentials := .instance.credentials | default dict -}}
   {{- if (dig "credentialsSecret" "name" "" .instance) -}}
-    {{- $_ := unset $credentials "access_key_id" -}}
-    {{- $_ := unset $credentials "secret_access_key" -}}
-    {{- $_ := set $credentials "access_key_id_env" (include "lamassu.awsCredentialEnvName" (dict "scope" "CONNECTOR" "id" $.connectorID "credential" "ACCESS_KEY_ID")) -}}
-    {{- $_ := set $credentials "secret_access_key_env" (include "lamassu.awsCredentialEnvName" (dict "scope" "CONNECTOR" "id" $.connectorID "credential" "SECRET_ACCESS_KEY")) -}}
+    {{- if ne ($credentials.auth_method | default "default") "default" -}}
+      {{- fail (printf "AWS connector %q: credentialsSecret requires credentials.auth_method: default" .connectorID) -}}
+    {{- end -}}
+    {{- $credentials = omit $credentials "access_key_id" "secret_access_key" "session_token" -}}
   {{- end }}
   {{ $credentials | toYaml | nindent 2 }}
 {{- end }}

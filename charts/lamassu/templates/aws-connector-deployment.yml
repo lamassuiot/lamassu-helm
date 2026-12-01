@@ -48,16 +48,23 @@ spec:
             {{- include "lamassu.configCredentialEnv" (dict "root" $ "includePostgres" false) | nindent 12 }}
             {{- if (dig "credentialsSecret" "name" "" $svc) }}
             {{- with $svc.credentialsSecret }}
-            - name: {{ include "lamassu.awsCredentialEnvName" (dict "scope" "CONNECTOR" "id" $connectorID "credential" "ACCESS_KEY_ID") }}
+            - name: AWS_ACCESS_KEY_ID
               valueFrom:
                 secretKeyRef:
                   name: {{ .name | quote }}
                   key: {{ .accessKeyIDKey | default "access_key_id" | quote }}
-            - name: {{ include "lamassu.awsCredentialEnvName" (dict "scope" "CONNECTOR" "id" $connectorID "credential" "SECRET_ACCESS_KEY") }}
+            - name: AWS_SECRET_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
                   name: {{ .name | quote }}
                   key: {{ .secretAccessKeyKey | default "secret_access_key" | quote }}
+            {{- if .sessionTokenKey }}
+            - name: AWS_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .name | quote }}
+                  key: {{ .sessionTokenKey | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- with $svc.extraEnv }}

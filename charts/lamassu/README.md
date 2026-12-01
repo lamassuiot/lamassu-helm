@@ -243,42 +243,15 @@ referenced Secret must exist before the migration hook starts.
 Kubernetes Secrets require appropriate RBAC and encryption-at-rest
 configuration; authorized namespace users can read them. Lamassu receives
 Secret values through environment variables, so restart affected pods after
-rotation. AWS connector credentials and VA S3 settings remain ConfigMap-backed
-and should have appropriate access controls.
+rotation. Inline AWS connector credentials, KMS crypto-engine values, and VA S3
+settings remain ConfigMap-backed and should have appropriate access controls.
 
-KMS CryptoEngines that use AWS KMS or AWS Secrets Manager should use the AWS
-SDK default credential chain and keep `auth_method: default` in the ConfigMap.
-For static AWS credentials, reference an existing Kubernetes Secret through the
-CryptoEngine's `credentialsSecret`; the chart injects its keys as
-`secretKeyRef` environment variables into the KMS pod, and the backend maps
-those variables into the AWS SDK configuration without putting their values in
-the ConfigMap:
-
-```yaml
-services:
-  kms:
-    cryptoEngines:
-      defaultEngineID: aws-kms-1
-      engines:
-        - id: aws-kms-1
-          type: aws_kms
-          auth_method: default
-          region: eu-west-1
-          credentialsSecret:
-            name: lamassu-kms-aws
-            accessKeyIDKey: access_key_id
-            secretAccessKeyKey: secret_access_key
-```
+### AWS connector credentials
 
 Prefer IAM workload identity (for example IRSA or EKS Pod Identity) over
-static credentials; in that case omit `credentialsSecret`. Each CryptoEngine
-can reference its own Kubernetes Secret, allowing different engines to use
-different AWS identities. The Secret must exist before installing or upgrading
-the chart. Restart the KMS pod after rotating its contents.
-
-AWS connector instances use the same pattern independently. Put
-`credentialsSecret` alongside the connector's `credentials` block and use
-`auth_method: default`:
+static credentials. To use AWS credentials from an existing Kubernetes Secret
+instead, set `credentialsSecret` alongside the connector's `credentials` block
+and use `auth_method: default`:
 
 ```yaml
 services:
@@ -295,9 +268,21 @@ services:
         secretAccessKeyKey: secret_access_key
 ```
 
-The connector Secret is injected only into that connector pod. Connectors
-using IAM roles or another default credential-chain provider can omit
-`credentialsSecret`.
+The chart injects `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` only into
+that connector's pod. The key names shown above are the defaults. For temporary
+credentials, also set `credentialsSecret.sessionTokenKey` to the Secret key
+that holds the token; the chart injects it as `AWS_SESSION_TOKEN`.
+
+The Secret must exist in the release namespace before installation or upgrade.
+Restart the connector after rotating its contents. For existing installations,
+follow the [inline AWS credential migration steps](CHANGELOG/3.8.0-%3E4.0.0.md#move-inline-aws-connector-credentials-to-secrets)
+to remove the old values and verify the upgraded connector.
+
+Connector instances using IAM roles or another default credential-chain
+provider can omit `credentialsSecret`. Per-engine KMS Secret references are
+not supported by this chart. KMS engines can share a workload identity with
+`auth_method: default` or select a role per engine with `auth_method: role` and
+`role_arn`.
 
 ### Fast-lane testing
 

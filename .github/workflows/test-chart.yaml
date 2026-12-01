@@ -139,20 +139,6 @@ jobs:
 
           cat >/tmp/lamassu-aws-secret-values.yaml <<'EOF'
           services:
-            kms:
-              cryptoEngines:
-                defaultEngineID: aws-kms-1
-                engines:
-                  - id: aws-kms-1
-                    type: aws_kms
-                    auth_method: default
-                    region: eu-west-1
-                    access_key_id: INLINE_KMS_ACCESS_KEY
-                    secret_access_key: INLINE_KMS_SECRET_KEY
-                    credentialsSecret:
-                      name: lamassu-kms-aws
-                      accessKeyIDKey: kms-access-key
-                      secretAccessKeyKey: kms-secret-key
             connectors:
               aws-production:
                 type: awsiot
@@ -162,10 +148,12 @@ jobs:
                   region: eu-west-1
                   access_key_id: INLINE_CONNECTOR_ACCESS_KEY
                   secret_access_key: INLINE_CONNECTOR_SECRET_KEY
+                  session_token: INLINE_CONNECTOR_SESSION_TOKEN
                 credentialsSecret:
                   name: lamassu-connector-aws
                   accessKeyIDKey: connector-access-key
                   secretAccessKeyKey: connector-secret-key
+                  sessionTokenKey: connector-session-token
           EOF
 
           helm template lamassu charts/lamassu \
@@ -173,32 +161,28 @@ jobs:
             -f /tmp/lamassu-aws-secret-values.yaml \
             >/tmp/lamassu-aws-secret-rendered.yaml
 
-          set -euo pipefail
+          for mapping in AWS_ACCESS_KEY_ID:connector-access-key AWS_SECRET_ACCESS_KEY:connector-secret-key AWS_SESSION_TOKEN:connector-session-token; do
+            env_name=${mapping%%:*}
+            secret_key=${mapping#*:}
+            env_block=$(grep -F -A4 -- "- name: $env_name" /tmp/lamassu-aws-secret-rendered.yaml)
+            grep -Fq 'name: "lamassu-connector-aws"' <<<"$env_block"
+            grep -Fq "key: \"$secret_key\"" <<<"$env_block"
+          done
 
-          # Secret references
-          grep -A5 -F 'name: LAMASSU_AWS_CRYPTO_ENGINE_AWS_KMS_1_ACCESS_KEY_ID' /tmp/lamassu-aws-secret-rendered.yaml |
-            grep -Fq 'name: "lamassu-kms-aws"'
-          grep -A5 -F 'name: LAMASSU_AWS_CRYPTO_ENGINE_AWS_KMS_1_SECRET_ACCESS_KEY' /tmp/lamassu-aws-secret-rendered.yaml |
-            grep -Fq 'key: "kms-secret-key"'
-          grep -A5 -F 'name: LAMASSU_AWS_CONNECTOR_AWS_PRODUCTION_ACCESS_KEY_ID' /tmp/lamassu-aws-secret-rendered.yaml |
-            grep -Fq 'name: "lamassu-connector-aws"'
-          grep -A5 -F 'name: LAMASSU_AWS_CONNECTOR_AWS_PRODUCTION_SECRET_ACCESS_KEY' /tmp/lamassu-aws-secret-rendered.yaml |
-            grep -Fq 'key: "connector-secret-key"'
-
-          # Secret configuration must not be rendered
-          ! grep -q 'credentialsSecret' /tmp/lamassu-aws-secret-rendered.yaml
-
-          # KMS and connector env references must be generated
-          grep -q 'access_key_id_env: LAMASSU_AWS_CRYPTO_ENGINE_AWS_KMS_1_ACCESS_KEY_ID' /tmp/lamassu-aws-secret-rendered.yaml
-          grep -q 'secret_access_key_env: LAMASSU_AWS_CRYPTO_ENGINE_AWS_KMS_1_SECRET_ACCESS_KEY' /tmp/lamassu-aws-secret-rendered.yaml
-          grep -q 'access_key_id_env: LAMASSU_AWS_CONNECTOR_AWS_PRODUCTION_ACCESS_KEY_ID' /tmp/lamassu-aws-secret-rendered.yaml
-          grep -q 'secret_access_key_env: LAMASSU_AWS_CONNECTOR_AWS_PRODUCTION_SECRET_ACCESS_KEY' /tmp/lamassu-aws-secret-rendered.yaml
-
-          # Inline credentials must not be rendered
-          if grep -Eq 'INLINE_KMS_ACCESS_KEY|INLINE_KMS_SECRET_KEY|INLINE_CONNECTOR_ACCESS_KEY|INLINE_CONNECTOR_SECRET_KEY' /tmp/lamassu-aws-secret-rendered.yaml; then
-            echo "Static AWS credentials were rendered despite credentialsSecret being configured"
+          if grep -Eq 'INLINE_CONNECTOR_|credentialsSecret|access_key_id_env:|secret_access_key_env:' /tmp/lamassu-aws-secret-rendered.yaml; then
+            echo "Unexpected AWS credential fields in rendered manifests"
             exit 1
           fi
+
+          if helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f /tmp/lamassu-aws-secret-values.yaml \
+            --set services.connectors.aws-production.credentials.auth_method=static \
+            >/tmp/lamassu-aws-static-error.txt 2>&1; then
+            echo "Connector credentialsSecret must not be accepted with static auth"
+            exit 1
+          fi
+          grep -Fq 'credentialsSecret requires credentials.auth_method: default' /tmp/lamassu-aws-static-error.txt
 
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
@@ -327,45 +311,6 @@ jobs:
             exit 1
           fi
         
-      - name: Verify AWS credential env-name collisions are rejected
-        if: steps.list-changed.outputs.changed == 'true'
-        run: |
-          set -euo pipefail
-
-          cat > /tmp/colliding-engines.yaml <<'EOF'
-          services:
-            kms:
-              cryptoEngines:
-                defaultEngineID: aws-kms-eu
-                engines:
-                  - id: aws-kms-eu
-                    type: aws_kms
-                    auth_method: default
-                    region: eu-west-1
-                    credentialsSecret:
-                      name: aws-kms-eu-secret
-                  - id: aws_kms.eu
-                    type: aws_kms
-                    auth_method: default
-                    region: eu-west-1
-                    credentialsSecret:
-                      name: aws-kms-eu-dot-secret
-          EOF
-
-          if helm template lamassu charts/lamassu \
-            --namespace lamassu-test \
-            -f /tmp/colliding-engines.yaml \
-            >/tmp/colliding-engines-output.yaml 2>&1; then
-            echo "ERROR: expected Helm rendering to fail"
-            exit 1
-          fi
-
-          if ! grep -q "produce the same environment variable name" /tmp/colliding-engines-output.yaml; then
-            echo "ERROR: Helm failed for an unexpected reason"
-            cat /tmp/colliding-engines-output.yaml
-            exit 1
-          fi
-
       - name: Verify CA-to-KMS migration ConfigMap sources
         if: steps.list-changed.outputs.changed == 'true'
         run: |
