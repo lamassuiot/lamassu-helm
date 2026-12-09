@@ -267,6 +267,11 @@ services:
     image: "ghcr.io/lamassuiot/lamassu-ui:dev"
     # The rootless image listens on the chart-wide unprivileged service port.
     port: 8085
+    terminal:
+      # -- Enable the experimental browser terminal and its Wisp network proxy (served at /wisp/).
+      # Requires auth.externalAuthorization.enabled=true and auth.externalAuthorization.failOpen=false.
+      # Only principals holding the "Terminal Network" http_rule (action terminal-network-connect) can open /wisp/.
+      enabled: false
   va:
     # -- Docker image for the VA component. Replicas must stay at 1 while fileStore.type is "local" (ReadWriteOnce PVC).
     image: ghcr.io/lamassuiot/lamassu-va:dev-v4
@@ -361,9 +366,16 @@ services:
   deviceManager:
     # -- Docker image for the Device Manager component
     image: ghcr.io/lamassuiot/lamassu-devmanager:dev-v4
+    # -- Enable Device Manager SSE streams and their dedicated gateway rule.
+    sseEnabled: true
   dmsManager:
     # -- Docker image for the DMS Manager component
     image: ghcr.io/lamassuiot/lamassu-dmsmanager:dev-v4
+    crlCache:
+      # -- Maximum estimated CRL cache size in MiB. 0 uses the service default (256 MiB).
+      maxSizeMB: 0
+      # -- Maximum CRL cache lifetime as a Go duration. 0s uses the service default (1h); CRLs also expire at nextUpdate.
+      maxTTL: "0s"
     podSecurityContext:
       # -- Filesystem group that lets the cert-bundle init container and DMS container share generated certificates.
       fsGroup: 65532
@@ -489,7 +501,9 @@ services:
             - claim: "realm_access.roles"
               operator: "contains"
               value: "pki-admin"
-  # -- AWS connector instances keyed by stable connector ID.
+  # -- AWS connector instances keyed by stable connector ID. Each instance may
+  #    set credentialsSecret alongside credentials to source AWS SDK credentials
+  #    from a Kubernetes Secret.
   connectors: {}
 connectivityTest:
   # -- Image for the `helm test` connectivity-check hook. The public,

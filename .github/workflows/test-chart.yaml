@@ -91,11 +91,46 @@ jobs:
           sudo tar --extract --gzip --directory /usr/local/bin --file /tmp/kubeconform.tar.gz kubeconform
           sudo tar --extract --gzip --directory /usr/local/bin --file /tmp/helm-docs.tar.gz helm-docs
 
+      - name: Verify DMS CRL cache configuration
+        if: steps.list-changed.outputs.changed == 'true'
+        run: bash scripts/test-dms-crl-cache.sh
+
       - name: Validate rendered manifests
         if: steps.list-changed.outputs.changed == 'true'
         run: |
           helm template lamassu charts/lamassu --namespace lamassu-test \
             | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.29.0
+
+      - name: Verify Device Manager SSE rendering
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          verify_sse() {
+            local expected_enabled=$1 expected_rules=$2 rendered enabled rules
+            shift 2
+
+            rendered=$(helm template lamassu charts/lamassu --namespace lamassu-test \
+              --show-only templates/device-manager-configmap.yml \
+              --show-only templates/device-manager-gateway-httproute.yaml "$@")
+
+            enabled=$(yq -o=json -r=false \
+              'select(.kind == "ConfigMap") | .data.config | from_yaml | .sse_enabled' <<<"$rendered")
+            if [[ "$enabled" != "$expected_enabled" ]]; then
+              echo "Expected Device Manager sse_enabled: $expected_enabled, got $enabled"
+              return 1
+            fi
+
+            rules=$(yq -o=json -I=0 \
+              'select(.kind == "HTTPRoute") | .spec.rules | map([.matches[0].path.value, .timeouts.request])' <<<"$rendered")
+            if [[ "$rules" != "$expected_rules" ]]; then
+              echo "Expected gateway paths and timeouts with SSE $expected_enabled: $expected_rules, got $rules"
+              return 1
+            fi
+          }
+
+          verify_sse true '[["/api/devmanager/v1/devices/","11m"],["/api/devmanager/",null]]'
+          verify_sse false '[["/api/devmanager/",null]]' --set services.deviceManager.sseEnabled=false
 
       - name: Verify Secret-backed credentials
         if: steps.list-changed.outputs.changed == 'true'
@@ -136,6 +171,53 @@ jobs:
           grep -q 'name: LAMASSU_POSTGRES_PASSWORD' /tmp/lamassu-secret-rendered.yaml
           grep -q 'name: LAMASSU_AMQP_PASSWORD' /tmp/lamassu-secret-rendered.yaml
           grep -q 'name: LAMASSU_SMTP_PASSWORD' /tmp/lamassu-secret-rendered.yaml
+
+          cat >/tmp/lamassu-aws-secret-values.yaml <<'EOF'
+          services:
+            connectors:
+              aws-production:
+                type: awsiot
+                image: ghcr.io/lamassuiot/lamassu-aws-connector:dev-v4
+                credentials:
+                  auth_method: default
+                  region: eu-west-1
+                  access_key_id: INLINE_CONNECTOR_ACCESS_KEY
+                  secret_access_key: INLINE_CONNECTOR_SECRET_KEY
+                  session_token: INLINE_CONNECTOR_SESSION_TOKEN
+                credentialsSecret:
+                  name: lamassu-connector-aws
+                  accessKeyIDKey: connector-access-key
+                  secretAccessKeyKey: connector-secret-key
+                  sessionTokenKey: connector-session-token
+          EOF
+
+          helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f /tmp/lamassu-aws-secret-values.yaml \
+            >/tmp/lamassu-aws-secret-rendered.yaml
+
+          for mapping in AWS_ACCESS_KEY_ID:connector-access-key AWS_SECRET_ACCESS_KEY:connector-secret-key AWS_SESSION_TOKEN:connector-session-token; do
+            env_name=${mapping%%:*}
+            secret_key=${mapping#*:}
+            env_block=$(grep -F -A4 -- "- name: $env_name" /tmp/lamassu-aws-secret-rendered.yaml)
+            grep -Fq 'name: "lamassu-connector-aws"' <<<"$env_block"
+            grep -Fq "key: \"$secret_key\"" <<<"$env_block"
+          done
+
+          if grep -Eq 'INLINE_CONNECTOR_|credentialsSecret|access_key_id_env:|secret_access_key_env:' /tmp/lamassu-aws-secret-rendered.yaml; then
+            echo "Unexpected AWS credential fields in rendered manifests"
+            exit 1
+          fi
+
+          if helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f /tmp/lamassu-aws-secret-values.yaml \
+            --set services.connectors.aws-production.credentials.auth_method=static \
+            >/tmp/lamassu-aws-static-error.txt 2>&1; then
+            echo "Connector credentialsSecret must not be accepted with static auth"
+            exit 1
+          fi
+          grep -Fq 'credentialsSecret requires credentials.auth_method: default' /tmp/lamassu-aws-static-error.txt
 
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
@@ -263,7 +345,7 @@ jobs:
             echo "Database migration received unrelated AMQP or SMTP credentials"
             exit 1
           fi
-
+        
       - name: Verify CA-to-KMS migration ConfigMap sources
         if: steps.list-changed.outputs.changed == 'true'
         run: |
@@ -393,6 +475,75 @@ jobs:
             >/tmp/lamassu-certmanager-tls.yaml
           test "$(grep -c 'apiVersion: cert-manager.io/v1' /tmp/lamassu-certmanager-tls.yaml)" -eq 4
           test "$(gateway_tls_secret /tmp/lamassu-certmanager-tls.yaml)" = "lamassu-downstream-tls"
+
+      - name: Verify browser terminal authorization resources
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          # Off by default: nothing of the terminal is rendered.
+          helm template lamassu charts/lamassu --namespace lamassu-test >/tmp/lamassu-terminal-off.yaml
+          # Simulate --reuse-values from a release without the terminal map.
+          helm template lamassu charts/lamassu --namespace lamassu-test \
+            --set services.ui.terminal=null >/tmp/lamassu-terminal-legacy.yaml
+          if grep -Eq 'EXPERIMENTAL_WBTERM|http-terminal\.json|value: /wisp/' \
+            /tmp/lamassu-terminal-off.yaml /tmp/lamassu-terminal-legacy.yaml; then
+            echo "The browser terminal rendered resources while disabled"
+            exit 1
+          fi
+
+          # Enabled (with and without WFX): the /wisp/ route goes through external authorization,
+          # the UI runs the terminal and authz loads the Terminal Network schema.
+          for wfx in true false; do
+            out="/tmp/lamassu-terminal-wfx-${wfx}.yaml"
+            helm template lamassu charts/lamassu --namespace lamassu-test \
+              --set services.ui.terminal.enabled=true \
+              --set services.wfx.enabled=${wfx} >"$out"
+            kubeconform -strict -summary -ignore-missing-schemas \
+              -kubernetes-version 1.29.0 "$out"
+
+            route=$(helm template lamassu charts/lamassu --namespace lamassu-test \
+              --set services.ui.terminal.enabled=true \
+              --set services.wfx.enabled=${wfx} \
+              --set commonAnnotations.team=platform \
+              --set commonLabels.auth=public \
+              --show-only templates/ui-terminal-gateway-httproute.yaml)
+            grep -q 'value: /wisp/' <<<"$route"
+            grep -q '^    auth: external$' <<<"$route"
+            grep -q 'team: platform' <<<"$route"
+            grep -q 'type: PathPrefix' <<<"$route"
+            grep -q 'name: lamassu-ui$' <<<"$route"
+
+            grep -q 'name: EXPERIMENTAL_WBTERM' "$out"
+            grep -q '/etc/lamassuiot/authz/schemas/http-terminal.json' "$out"
+            if [[ "$wfx" == "true" ]]; then
+              grep -q '/etc/lamassuiot/authz/schemas/http-wfx.json' "$out"
+            elif grep -q 'http-wfx.json' "$out"; then
+              echo "WFX schema rendered while WFX is disabled"
+              exit 1
+            fi
+          done
+
+          # Without external authorization the terminal must not render at all.
+          if helm template lamassu charts/lamassu --namespace lamassu-test \
+            --set services.ui.terminal.enabled=true \
+            --set auth.externalAuthorization.enabled=false >/tmp/lamassu-terminal-noauth.log 2>&1; then
+            echo "The browser terminal was accepted without external authorization"
+            exit 1
+          fi
+          grep -q 'services.ui.terminal.enabled requires auth.externalAuthorization.enabled' /tmp/lamassu-terminal-noauth.log
+
+          if helm template lamassu charts/lamassu --namespace lamassu-test \
+            --set services.ui.terminal.enabled=true \
+            --set auth.externalAuthorization.failOpen=true >/tmp/lamassu-terminal-failopen.log 2>&1; then
+            echo "The browser terminal was accepted with fail-open authorization"
+            exit 1
+          fi
+          grep -q 'services.ui.terminal.enabled requires auth.externalAuthorization.failOpen=false' /tmp/lamassu-terminal-failopen.log
+          helm template lamassu charts/lamassu --namespace lamassu-test \
+            --set auth.externalAuthorization.failOpen=true \
+            --show-only templates/envoy-external-auth-securitypolicy.yml >/tmp/lamassu-terminal-off-failopen.yaml
+          grep -q 'failOpen: true' /tmp/lamassu-terminal-off-failopen.yaml
 
       - name: Verify deprecated CA crypto engines are rejected
         if: steps.list-changed.outputs.changed == 'true'

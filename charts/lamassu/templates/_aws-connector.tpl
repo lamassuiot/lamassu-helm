@@ -34,5 +34,12 @@ ca_client:
 
 connector_id: {{ .connectorID }}
 aws_config:
-  {{ .instance.credentials | toYaml | indent 2 | trim }}
-{{- end -}}
+  {{- $credentials := .instance.credentials | default dict -}}
+  {{- if (dig "credentialsSecret" "name" "" .instance) -}}
+    {{- if ne ($credentials.auth_method | default "default") "default" -}}
+      {{- fail (printf "AWS connector %q: credentialsSecret requires credentials.auth_method: default" .connectorID) -}}
+    {{- end -}}
+    {{- $credentials = omit $credentials "access_key_id" "secret_access_key" "session_token" -}}
+  {{- end }}
+  {{ $credentials | toYaml | nindent 2 }}
+{{- end }}

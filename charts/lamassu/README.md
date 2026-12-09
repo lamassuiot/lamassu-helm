@@ -243,8 +243,46 @@ referenced Secret must exist before the migration hook starts.
 Kubernetes Secrets require appropriate RBAC and encryption-at-rest
 configuration; authorized namespace users can read them. Lamassu receives
 Secret values through environment variables, so restart affected pods after
-rotation. AWS connector credentials, KMS crypto-engine values, and VA S3
+rotation. Inline AWS connector credentials, KMS crypto-engine values, and VA S3
 settings remain ConfigMap-backed and should have appropriate access controls.
+
+### AWS connector credentials
+
+Prefer IAM workload identity (for example IRSA or EKS Pod Identity) over
+static credentials. To use AWS credentials from an existing Kubernetes Secret
+instead, set `credentialsSecret` alongside the connector's `credentials` block
+and use `auth_method: default`:
+
+```yaml
+services:
+  connectors:
+    aws-production:
+      type: awsiot
+      image: ghcr.io/lamassuiot/lamassu-aws-connector:dev-v4
+      credentials:
+        auth_method: default
+        region: eu-west-1
+      credentialsSecret:
+        name: lamassu-aws-connector
+        accessKeyIDKey: access_key_id
+        secretAccessKeyKey: secret_access_key
+```
+
+The chart injects `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` only into
+that connector's pod. The key names shown above are the defaults. For temporary
+credentials, also set `credentialsSecret.sessionTokenKey` to the Secret key
+that holds the token; the chart injects it as `AWS_SESSION_TOKEN`.
+
+The Secret must exist in the release namespace before installation or upgrade.
+Restart the connector after rotating its contents. For existing installations,
+follow the [inline AWS credential migration steps](CHANGELOG/3.8.0-%3E4.0.0.md#move-inline-aws-connector-credentials-to-secrets)
+to remove the old values and verify the upgraded connector.
+
+Connector instances using IAM roles or another default credential-chain
+provider can omit `credentialsSecret`. Per-engine KMS Secret references are
+not supported by this chart. KMS engines can share a workload identity with
+`auth_method: default` or select a role per engine with `auth_method: role` and
+`role_arn`.
 
 ### Fast-lane testing
 

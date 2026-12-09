@@ -133,8 +133,11 @@ Kubernetes: `>=1.24.0-0`
 | services.ca.domains | list | `["dev.lamassu.io"]` | Domain to be used while signing/generating new CAs and certificates |
 | services.ca.image | string | `"ghcr.io/lamassuiot/lamassu-ca:dev-v4"` | Docker image for the CA component |
 | services.ca.monitoring.frequency | string | `"* * * * *"` | Frequency to check the CA's health status uses CRON syntax. Can also be specified at a "second" level by adding one extra term |
-| services.connectors | object | `{}` | AWS connector instances keyed by stable connector ID. |
+| services.connectors | object | `{}` | AWS connector instances keyed by stable connector ID. Each instance may    set credentialsSecret alongside credentials to source AWS SDK credentials    from a Kubernetes Secret. |
 | services.deviceManager.image | string | `"ghcr.io/lamassuiot/lamassu-devmanager:dev-v4"` | Docker image for the Device Manager component |
+| services.deviceManager.sseEnabled | bool | `true` | Enable Device Manager SSE streams and their dedicated gateway rule. |
+| services.dmsManager.crlCache.maxSizeMB | int | `0` | Maximum estimated CRL cache size in MiB. 0 uses the service default (256 MiB). |
+| services.dmsManager.crlCache.maxTTL | string | `"0s"` | Maximum CRL cache lifetime as a Go duration. 0s uses the service default (1h); CRLs also expire at nextUpdate. |
 | services.dmsManager.image | string | `"ghcr.io/lamassuiot/lamassu-dmsmanager:dev-v4"` | Docker image for the DMS Manager component |
 | services.dmsManager.podSecurityContext.fsGroup | int | `65532` | Filesystem group that lets the cert-bundle init container and DMS container share generated certificates. |
 | services.dmsManager.tlsInitContainer.image | string | `"busybox:1.37"` | Image for the container that builds the downstream CA bundle. |
@@ -160,6 +163,7 @@ Kubernetes: `>=1.24.0-0`
 | services.kms.pkcs11Sidecar.volumes | list | `[]` | Extra pod volumes needed by the PKCS#11 sidecar |
 | services.ui.image | string | `"ghcr.io/lamassuiot/lamassu-ui:dev"` | Docker image for the UI component |
 | services.ui.port | int | `8085` |  |
+| services.ui.terminal.enabled | bool | `false` | Enable the experimental browser terminal and its Wisp network proxy (served at /wisp/). Requires auth.externalAuthorization.enabled=true and auth.externalAuthorization.failOpen=false. Only principals holding the "Terminal Network" http_rule (action terminal-network-connect) can open /wisp/. |
 | services.va.autoscaling.maxReplicas | int | `3` |  |
 | services.va.fileStore.id | string | `"local-1"` | Unique identifier for this storage engine instance |
 | services.va.fileStore.local | object | `{"storageDirectory":"/data/crl"}` | Config for type=local. Maps to localfs.FilesystemEngineConfig (storage_directory) |
