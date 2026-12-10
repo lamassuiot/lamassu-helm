@@ -3,9 +3,10 @@
 # Declare variables to be passed into your templates.
 image: "ghcr.io/lamassuiot/softhsm:dev"
 softhsm:
-  # Required. No default PINs are shipped; set both at install time.
-  pin: ""
-  so_pin: ""
+  # Required. Name of an existing Secret in the release namespace containing both PINs.
+  existingSecret: ""
+  pinKey: user-pin
+  soPinKey: so-pin
   slot: "0"
   label: lamassuHSM
 

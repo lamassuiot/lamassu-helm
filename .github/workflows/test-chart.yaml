@@ -399,6 +399,43 @@ jobs:
           test "$config_map_sources" = "$expected_config_map_sources"
           grep -q '"helm.sh/hook-weight": "-10"' <<<"$job"
       
+      - name: Verify SoftHSM PIN Secret references
+        run: |
+          set -euo pipefail
+
+          render=(helm template hsm charts/softhsm)
+          secret_args=(--set-string softhsm.existingSecret=hsm-credentials)
+          if ! manifest=$("${render[@]}" "${secret_args[@]}" \
+            --set-string softhsm.pinKey=custom-user \
+            --set-string softhsm.soPinKey=custom-officer 2>&1); then
+            printf 'SoftHSM did not render with PINs from a Secret:\n%s\n' "$manifest" >&2
+            exit 1
+          fi
+          for entry in PIN:custom-user SO_PIN:custom-officer; do
+            ref=$(grep -F -A 4 -- "- name: ${entry%:*}" <<<"$manifest")
+            grep -Fq 'secretKeyRef:' <<<"$ref"
+            grep -Fq 'name: "hsm-credentials"' <<<"$ref"
+            grep -Fq "key: \"${entry#*:}\"" <<<"$ref"
+          done
+
+          for field in pin so_pin; do
+            if result=$("${render[@]}" "${secret_args[@]}" --set-string "softhsm.$field=test-pin" 2>&1) ||
+              ! grep -Fq 'inline SoftHSM PINs are not supported' <<<"$result"; then
+              printf 'SoftHSM did not reject an inline PIN:\n%s\n' "$result" >&2
+              exit 1
+            fi
+          done
+
+          if result=$("${render[@]}" --set-string softhsm.pin=test-user --set-string softhsm.so_pin=test-officer 2>&1) ||
+            ! grep -Fq 'inline SoftHSM PINs are not supported' <<<"$result"; then
+            printf 'SoftHSM did not reject inline-only PINs:\n%s\n' "$result" >&2
+            exit 1
+          fi
+          if result=$("${render[@]}" 2>&1) || ! grep -Fq 'softhsm.existingSecret is required' <<<"$result"; then
+            printf 'SoftHSM did not require an existing PIN Secret:\n%s\n' "$result" >&2
+            exit 1
+          fi
+
       - name: Verify PKCS11 HSM PIN Secret references
         if: steps.list-changed.outputs.changed == 'true'
         run: |
@@ -683,14 +720,14 @@ jobs:
 
           kubectl create secret generic hsm-credentials \
             --from-literal=user-pin=1234 \
+            --from-literal=so-pin=5432 \
             -n lamassu-test
 
           helm install hsm charts/softhsm -n lamassu-test \
             --set-string image="ghcr.io/lamassuiot/softhsm:ci-local" \
             --set-string global.imagePullPolicy=IfNotPresent \
             --set-string ssh.authorizedKeys="$(cat "$key_dir/ssh-key.pub")" \
-            --set-string softhsm.pin="1234" \
-            --set-string softhsm.so_pin="5432" \
+            --set-string softhsm.existingSecret=hsm-credentials \
             --wait
 
       # KNOWN ISSUE: this currently still fails when testing

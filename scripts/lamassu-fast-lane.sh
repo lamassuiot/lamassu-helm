@@ -855,16 +855,6 @@ if [ "$WITH_HSM" = true ]; then
         --from-file=.key="$SOFTHSM_SSH_PRIVATE_KEY_FILE" \
         -n "$NAMESPACE" \
         --dry-run=client -o yaml | run_kubectl apply -f -
-    if ! (
-        set -o pipefail
-        run_kubectl create secret generic hsm-credentials \
-            --from-literal=user-pin="$SOFTHSM_PIN" \
-            -n "$NAMESPACE" \
-            --dry-run=client -o yaml | run_kubectl apply -f -
-    ); then
-        echo -e "\n${RED}Error creating the SoftHSM PIN Secret${NOCOLOR}"
-        exit 1
-    fi
     create_softhsm_kms_override_file softhsm-kms.yaml
     yq eval-all '. as $item ireduce ({}; . * $item )' lamassu.yaml softhsm-kms.yaml -i
     rm softhsm-kms.yaml
@@ -1213,14 +1203,25 @@ function install_softhsm() {
         exit 1
     fi
 
+    if ! (
+        set -o pipefail
+        run_kubectl create secret generic hsm-credentials \
+            --from-literal=user-pin="$SOFTHSM_PIN" \
+            --from-literal=so-pin="$SOFTHSM_SO_PIN" \
+            -n "$NAMESPACE" \
+            --dry-run=client -o yaml | run_kubectl apply -f -
+    ); then
+        echo -e "\n${RED}Error creating the SoftHSM PIN Secret${NOCOLOR}"
+        exit 1
+    fi
+
     helm_path="$SOFTHSM_CHART_PATH"
 
     run_helm install hsm "$helm_path" -n "$NAMESPACE" \
         --set-string ssh.authorizedKeys="$SOFTHSM_SSH_PUBLIC_KEY" \
         --set-string softhsm.label="$SOFTHSM_LABEL" \
-        --set-string softhsm.pin="$SOFTHSM_PIN" \
+        --set-string softhsm.existingSecret=hsm-credentials \
         --set-string softhsm.slot="$SOFTHSM_SLOT" \
-        --set-string softhsm.so_pin="$SOFTHSM_SO_PIN" \
         --set nethsm.enabled=$WITH_NETHSM \
         --set-string nethsm.tokenLabel="$NETHSM_TOKEN_LABEL" \
         --set-string nethsm.provision.unlockPassphrase="$NETHSM_UNLOCK_PASSPHRASE" \

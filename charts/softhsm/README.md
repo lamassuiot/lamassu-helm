@@ -6,17 +6,28 @@ SoftHSM exposed over a p11-kit Unix socket forwarded via SSH, and optional Nitro
 
 ## Usage
 
-Install or upgrade:
+Create a Secret in the release namespace before installing. This example
+reads the PINs from protected files containing only the PIN, with no trailing
+newline:
 
 ```bash
-helm upgrade --install hsm ./charts/softhsm -n lamassu --create-namespace --wait \
-  --set-string softhsm.pin="<user-pin>" \
-  --set-string softhsm.so_pin="<so-pin>" \
+kubectl create secret generic hsm-credentials -n lamassu \
+  --from-file=user-pin=/secure/path/to/user-pin \
+  --from-file=so-pin=/secure/path/to/so-pin
+
+helm upgrade --install hsm ./charts/softhsm -n lamassu --wait \
+  --set-string softhsm.existingSecret=hsm-credentials \
   --set-string ssh.authorizedKeys="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
-The chart ships no default PINs: `softhsm.pin` and `softhsm.so_pin` are
-required and rendering fails if either is empty.
+If KMS uses this token, point its `pinSecret` at the `user-pin` key in the
+same Secret. KMS does not need the Security Officer PIN.
+
+Inline `softhsm.pin` and `softhsm.so_pin` are no longer supported. Before
+upgrading a release that used them, create the Secret with the existing token
+PINs, remove both fields from all values files and `--set` overrides, and
+upgrade with the cleaned values instead of `--reuse-values`. Moving the PINs
+into a Secret does not rotate them or remove them from older Helm revisions.
 
 Uninstall:
 
@@ -36,12 +47,12 @@ to your own key(s) before using SSH tunneling.
 ## NetHSM
 
 This chart can optionally deploy a [Nitrokey NetHSM](https://docs.nitrokey.com/nethsm/)
-alongside SoftHSM. Enable it with `nethsm.enabled=true`:
+alongside SoftHSM. Create the SoftHSM PIN Secret as above, then enable NetHSM
+with `nethsm.enabled=true`:
 
 ```bash
-helm upgrade --install hsm ./charts/softhsm -n lamassu --create-namespace --wait \
-  --set-string softhsm.pin="<user-pin>" \
-  --set-string softhsm.so_pin="<so-pin>" \
+helm upgrade --install hsm ./charts/softhsm -n lamassu --wait \
+  --set-string softhsm.existingSecret=hsm-credentials \
   --set nethsm.enabled=true \
   --set-string nethsm.provision.unlockPassphrase="<unlock-passphrase>" \
   --set-string nethsm.provision.adminPassphrase="<admin-passphrase>" \
@@ -65,9 +76,10 @@ restarts, enable `nethsm.persistence.enabled` and use a persistent image.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | softhsm.label | string | `"lamassuHSM"` |  |
-| softhsm.pin | string | `""` | User PIN for the SoftHSM token. Required |
+| softhsm.existingSecret | string | `""` | Required. Existing Secret in the release namespace containing both SoftHSM PINs |
+| softhsm.pinKey | string | `"user-pin"` | User PIN key in the existing Secret |
+| softhsm.soPinKey | string | `"so-pin"` | Security Officer PIN key in the existing Secret |
 | softhsm.slot | string | `"0"` |  |
-| softhsm.so_pin | string | `""` | Security Officer PIN for the SoftHSM token. Required |
 | image | string | `"ghcr.io/lamassuiot/softhsm:dev"` |  |
 | ssh.port | int | `22` | Service port for the internal SSH endpoint |
 | ssh.authorizedKeys | string | `""` | Authorized public keys for the in-cluster SSH endpoint |
