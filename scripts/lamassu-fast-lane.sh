@@ -467,14 +467,14 @@ cat >>"$target_file" <<EOF
           - name: NETHSM_OPERATOR_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: hsm-nethsm-provision
+                name: hsm-nethsm-credentials
                 key: operatorPassphrase
           - name: NETHSM_ADMIN_USER
             value: admin
           - name: NETHSM_ADMIN_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: hsm-nethsm-provision
+                name: hsm-nethsm-credentials
                 key: adminPassphrase
 EOF
 fi
@@ -533,7 +533,9 @@ cat >>"$target_file" <<EOF
         - id: "pkcs11-softhsm"
           type: "pkcs11"
           token: "${SOFTHSM_LABEL}"
-          pin: "${SOFTHSM_PIN}"
+          pinSecret:
+            secretName: hsm-credentials
+            key: user-pin
           module_path: "/run/p11-kit-modules/p11-kit-client.so"
           module_extra_options:
             env:
@@ -546,7 +548,9 @@ cat >>"$target_file" <<EOF
         - id: "pkcs11-nethsm"
           type: "pkcs11"
           token: "${NETHSM_TOKEN_LABEL}"
-          pin: "${NETHSM_OPERATOR_PASSPHRASE}"
+          pinSecret:
+            secretName: hsm-nethsm-credentials
+            key: operatorPassphrase
           module_path: "/run/nethsm/libnethsm_pkcs11.so"
           module_extra_options:
             env:
@@ -1199,20 +1203,41 @@ function install_softhsm() {
         exit 1
     fi
 
+    if ! (
+        set -o pipefail
+        run_kubectl create secret generic hsm-credentials \
+            --from-literal=user-pin="$SOFTHSM_PIN" \
+            --from-literal=so-pin="$SOFTHSM_SO_PIN" \
+            -n "$NAMESPACE" \
+            --dry-run=client -o yaml | run_kubectl apply -f -
+    ); then
+        echo -e "\n${RED}Error creating the SoftHSM PIN Secret${NOCOLOR}"
+        exit 1
+    fi
+    if [ "$WITH_NETHSM" = true ] && ! (
+        set -o pipefail
+        run_kubectl create secret generic hsm-nethsm-credentials \
+            --from-literal=unlockPassphrase="$NETHSM_UNLOCK_PASSPHRASE" \
+            --from-literal=adminPassphrase="$NETHSM_ADMIN_PASSPHRASE" \
+            --from-literal=operatorPassphrase="$NETHSM_OPERATOR_PASSPHRASE" \
+            -n "$NAMESPACE" \
+            --dry-run=client -o yaml | run_kubectl apply -f -
+    ); then
+        echo -e "\n${RED}Error creating the NetHSM provisioning Secret${NOCOLOR}"
+        exit 1
+    fi
+
     helm_path="$SOFTHSM_CHART_PATH"
 
     run_helm install hsm "$helm_path" -n "$NAMESPACE" \
         --set-string ssh.authorizedKeys="$SOFTHSM_SSH_PUBLIC_KEY" \
         --set-string softhsm.label="$SOFTHSM_LABEL" \
-        --set-string softhsm.pin="$SOFTHSM_PIN" \
+        --set-string softhsm.existingSecret=hsm-credentials \
         --set-string softhsm.slot="$SOFTHSM_SLOT" \
-        --set-string softhsm.so_pin="$SOFTHSM_SO_PIN" \
         --set nethsm.enabled=$WITH_NETHSM \
         --set-string nethsm.tokenLabel="$NETHSM_TOKEN_LABEL" \
-        --set-string nethsm.provision.unlockPassphrase="$NETHSM_UNLOCK_PASSPHRASE" \
-        --set-string nethsm.provision.adminPassphrase="$NETHSM_ADMIN_PASSPHRASE" \
+        --set-string nethsm.provision.existingSecret=hsm-nethsm-credentials \
         --set-string nethsm.provision.systemTime="$NETHSM_SYSTEM_TIME" \
-        --set-string nethsm.provision.operator.passphrase="$NETHSM_OPERATOR_PASSPHRASE" \
         --wait
     if [ $? -eq 0 ]; then
         if [ "$WITH_NETHSM" = true ]; then

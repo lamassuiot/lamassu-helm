@@ -6,17 +6,31 @@ SoftHSM exposed over a p11-kit Unix socket forwarded via SSH, and optional Nitro
 
 ## Usage
 
-Install or upgrade:
+Create the release namespace if it doesn't already exist, then create the PIN
+Secret before installing. Skip the namespace command if the namespace already
+exists. This example reads the PINs from protected files containing only the
+PIN, with no trailing newline:
 
 ```bash
-helm upgrade --install hsm ./charts/softhsm -n lamassu --create-namespace --wait \
-  --set-string softhsm.pin="<user-pin>" \
-  --set-string softhsm.so_pin="<so-pin>" \
+kubectl create namespace lamassu
+
+kubectl create secret generic hsm-credentials -n lamassu \
+  --from-file=user-pin=/secure/path/to/user-pin \
+  --from-file=so-pin=/secure/path/to/so-pin
+
+helm upgrade --install hsm ./charts/softhsm -n lamassu --wait \
+  --set-string softhsm.existingSecret=hsm-credentials \
   --set-string ssh.authorizedKeys="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
-The chart ships no default PINs: `softhsm.pin` and `softhsm.so_pin` are
-required and rendering fails if either is empty.
+If KMS uses this token, point its `pinSecret` at the `user-pin` key in the
+same Secret. KMS does not need the Security Officer PIN.
+
+Inline `softhsm.pin` and `softhsm.so_pin` are no longer supported. Before
+upgrading a release that used them, create the Secret with the existing token
+PINs, remove both fields from all values files and `--set` overrides, and
+upgrade with the cleaned values instead of `--reuse-values`. Moving the PINs
+into a Secret does not rotate them or remove them from older Helm revisions.
 
 Uninstall:
 
@@ -36,26 +50,35 @@ to your own key(s) before using SSH tunneling.
 ## NetHSM
 
 This chart can optionally deploy a [Nitrokey NetHSM](https://docs.nitrokey.com/nethsm/)
-alongside SoftHSM. Enable it with `nethsm.enabled=true`:
+alongside SoftHSM. Create the SoftHSM PIN Secret as above. Before installing
+or upgrading with NetHSM enabled, create a separate provisioning Secret in
+the same namespace. Each passphrase must be 10–200 bytes. As with the PIN
+files, the files below should contain only the passphrase with no trailing
+newline:
 
 ```bash
-helm upgrade --install hsm ./charts/softhsm -n lamassu --create-namespace --wait \
-  --set-string softhsm.pin="<user-pin>" \
-  --set-string softhsm.so_pin="<so-pin>" \
+kubectl create secret generic nethsm-credentials -n lamassu \
+  --from-file=unlockPassphrase=/secure/path/to/unlock-passphrase \
+  --from-file=adminPassphrase=/secure/path/to/admin-passphrase \
+  --from-file=operatorPassphrase=/secure/path/to/operator-passphrase
+
+helm upgrade --install hsm ./charts/softhsm -n lamassu --wait \
+  --set-string softhsm.existingSecret=hsm-credentials \
   --set nethsm.enabled=true \
-  --set-string nethsm.provision.unlockPassphrase="<unlock-passphrase>" \
-  --set-string nethsm.provision.adminPassphrase="<admin-passphrase>" \
-  --set-string nethsm.provision.operator.passphrase="<operator-passphrase>"
+  --set-string nethsm.provision.existingSecret=nethsm-credentials
 ```
 
 When enabled, the chart deploys a NetHSM `StatefulSet`, an HTTPS `Service`, and
 a post-install/upgrade provisioning `Job` that adds an `Operator` user. With
 release name `hsm`, its in-cluster endpoint is `hsm-nethsm:8443`.
 
-Passphrases are stored in a `Secret`. The chart ships no default passphrases:
-`nethsm.provision.unlockPassphrase`, `nethsm.provision.adminPassphrase` and
-`nethsm.provision.operator.passphrase` must each be set to 10-200 characters
-when `nethsm.enabled=true`, otherwise rendering fails.
+When upgrading from inline values, use the existing passphrases and give the
+new Secret a different name from the old Helm-managed Secret (`hsm-nethsm-provision`
+for release `hsm`). Remove `nethsm.provision.unlockPassphrase`,
+`nethsm.provision.adminPassphrase`, and `nethsm.provision.operator.passphrase`
+from your values and overrides. Update any KMS references to the old Secret
+as part of the upgrade and avoid `--reuse-values`. This migration does not
+rotate the passphrases or remove them from older Helm release revisions.
 
 The `nitrokey/nethsm:testing` image is ephemeral. To retain NetHSM data across
 restarts, enable `nethsm.persistence.enabled` and use a persistent image.
@@ -65,9 +88,10 @@ restarts, enable `nethsm.persistence.enabled` and use a persistent image.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | softhsm.label | string | `"lamassuHSM"` |  |
-| softhsm.pin | string | `""` | User PIN for the SoftHSM token. Required |
+| softhsm.existingSecret | string | `""` | Required. Existing Secret in the release namespace containing both SoftHSM PINs |
+| softhsm.pinKey | string | `"user-pin"` | User PIN key in the existing Secret |
+| softhsm.soPinKey | string | `"so-pin"` | Security Officer PIN key in the existing Secret |
 | softhsm.slot | string | `"0"` |  |
-| softhsm.so_pin | string | `""` | Security Officer PIN for the SoftHSM token. Required |
 | image | string | `"ghcr.io/lamassuiot/softhsm:dev"` |  |
 | ssh.port | int | `22` | Service port for the internal SSH endpoint |
 | ssh.authorizedKeys | string | `""` | Authorized public keys for the in-cluster SSH endpoint |
@@ -79,9 +103,7 @@ restarts, enable `nethsm.persistence.enabled` and use a persistent image.
 | nethsm.persistence.size | string | `"2Gi"` | Size of the NetHSM data volume |
 | nethsm.persistence.storageClassName | string | `""` | Storage class for the NetHSM data volume. Empty uses the cluster's default StorageClass |
 | nethsm.provision.image | string | `"curlimages/curl:8.11.0"` | Image used by the provisioning Job |
-| nethsm.provision.unlockPassphrase | string | `""` | Unlock passphrase set during provisioning (10-200 characters). Required when `nethsm.enabled=true` |
-| nethsm.provision.adminPassphrase | string | `""` | Administrator passphrase set during provisioning (10-200 characters). Required when `nethsm.enabled=true` |
+| nethsm.provision.existingSecret | string | `""` | Existing Secret with `unlockPassphrase`, `adminPassphrase`, and `operatorPassphrase` keys. Required when `nethsm.enabled=true` |
 | nethsm.provision.systemTime | string | `"2026-01-01T00:00:00Z"` | System time set during provisioning (UTC) |
 | nethsm.provision.operator.userId | string | `"operator"` | Operator user ID |
 | nethsm.provision.operator.realName | string | `"Lamassu Operator"` | Operator user real name |
-| nethsm.provision.operator.passphrase | string | `""` | Operator user passphrase (10-200 characters). Required when `nethsm.enabled=true` |

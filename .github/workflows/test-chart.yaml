@@ -398,6 +398,141 @@ jobs:
           expected_config_map_sources=$'lamassu-kms-config|true\nkms-config|true'
           test "$config_map_sources" = "$expected_config_map_sources"
           grep -q '"helm.sh/hook-weight": "-10"' <<<"$job"
+      
+      - name: Verify SoftHSM PIN Secret references
+        run: |
+          set -euo pipefail
+
+          render=(helm template hsm charts/softhsm)
+          secret_args=(--set-string softhsm.existingSecret=hsm-credentials)
+          if ! manifest=$("${render[@]}" "${secret_args[@]}" \
+            --set-string softhsm.pinKey=custom-user \
+            --set-string softhsm.soPinKey=custom-officer 2>&1); then
+            printf 'SoftHSM did not render with PINs from a Secret:\n%s\n' "$manifest" >&2
+            exit 1
+          fi
+          for entry in PIN:custom-user SO_PIN:custom-officer; do
+            ref=$(grep -F -A 4 -- "- name: ${entry%:*}" <<<"$manifest")
+            grep -Fq 'secretKeyRef:' <<<"$ref"
+            grep -Fq 'name: "hsm-credentials"' <<<"$ref"
+            grep -Fq "key: \"${entry#*:}\"" <<<"$ref"
+          done
+
+          for field in pin so_pin; do
+            if result=$("${render[@]}" "${secret_args[@]}" --set-string "softhsm.$field=test-pin" 2>&1) ||
+              ! grep -Fq 'inline SoftHSM PINs are not supported' <<<"$result"; then
+              printf 'SoftHSM did not reject an inline PIN:\n%s\n' "$result" >&2
+              exit 1
+            fi
+          done
+
+          if result=$("${render[@]}" --set-string softhsm.pin=test-user --set-string softhsm.so_pin=test-officer 2>&1) ||
+            ! grep -Fq 'inline SoftHSM PINs are not supported' <<<"$result"; then
+            printf 'SoftHSM did not reject inline-only PINs:\n%s\n' "$result" >&2
+            exit 1
+          fi
+          if result=$("${render[@]}" 2>&1) || ! grep -Fq 'softhsm.existingSecret is required' <<<"$result"; then
+            printf 'SoftHSM did not require an existing PIN Secret:\n%s\n' "$result" >&2
+            exit 1
+          fi
+
+      - name: Verify NetHSM provisioning Secret references
+        run: |
+          set -euo pipefail
+
+          render=(helm template hsm charts/softhsm
+            --set-string softhsm.existingSecret=hsm-credentials --set nethsm.enabled=true)
+          secret_args=(--set-string nethsm.provision.existingSecret=nethsm-credentials)
+          manifest=$("${render[@]}" "${secret_args[@]}")
+          for entry in UNLOCK_PASSPHRASE:unlockPassphrase ADMIN_PASSPHRASE:adminPassphrase OPERATOR_PASSPHRASE:operatorPassphrase; do
+            ref=$(grep -F -A 4 -- "- name: ${entry%:*}" <<<"$manifest")
+            grep -Fq 'secretKeyRef:' <<<"$ref"
+            grep -Fq 'name: "nethsm-credentials"' <<<"$ref"
+            grep -Fq "key: ${entry#*:}" <<<"$ref"
+          done
+          if grep -q '^kind: Secret$' <<<"$manifest"; then
+            echo 'NetHSM unexpectedly rendered a Secret'
+            exit 1
+          fi
+          if result=$("${render[@]}" 2>&1) ||
+            ! grep -Fq 'nethsm.provision.existingSecret is required' <<<"$result"; then
+            printf 'NetHSM did not require an existing Secret:\n%s\n' "$result" >&2
+            exit 1
+          fi
+          for field in unlockPassphrase adminPassphrase operator.passphrase; do
+            if result=$("${render[@]}" "${secret_args[@]}" --set-string "nethsm.provision.$field=test-passphrase" 2>&1) ||
+              ! grep -Fq 'inline NetHSM passphrases are not supported' <<<"$result"; then
+              printf 'NetHSM did not reject an inline passphrase:\n%s\n' "$result" >&2
+              exit 1
+            fi
+          done
+
+          script=$(sed -n '/^            - |$/,$ { s/^              //p; }' <<<"$("${render[@]}" "${secret_args[@]}" \
+            --show-only templates/nethsm-provision-job.yaml)")
+          if result=$(UNLOCK_PASSPHRASE=too-short ADMIN_PASSPHRASE=test-admin \
+            OPERATOR_PASSPHRASE=test-operator sh -ec 'curl() { exit 97; }; '"$script" 2>&1) ||
+            ! grep -Fq 'unlockPassphrase must contain 10-200 bytes' <<<"$result"; then
+            printf 'NetHSM Job did not reject an invalid passphrase before contacting NetHSM:\n%s\n' "$result" >&2
+            exit 1
+          fi
+
+      - name: Verify PKCS11 HSM PIN Secret references
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          render=(helm template lamassu charts/lamassu --namespace lamassu-test
+            -f charts/lamassu/ci/pkcs11-incluster-hsm-values.yaml)
+          statefulset=$("${render[@]}" --show-only templates/kms-statefulset.yml)
+          pin_env=$(grep -F -A 4 'name: "LAMASSU_PKCS11_PIN_PKCS11_1"' <<<"$statefulset")
+          grep -Fq 'secretKeyRef:' <<<"$pin_env"
+          grep -Fq 'name: "hsm-credentials"' <<<"$pin_env"
+          grep -Fq 'key: "user-pin"' <<<"$pin_env"
+
+          config_map=$("${render[@]}" --show-only templates/kms-configmap.yml)
+          grep -Fq 'id: pkcs11-1' <<<"$config_map"
+          if grep -Eq '(^[[:space:]]+pin:|pin_env:|pinSecret|hsm-credentials|user-pin)' <<<"$config_map"; then
+            echo "Unexpected PKCS11 PIN configuration in the KMS ConfigMap"
+            exit 1
+          fi
+
+          for engine in \
+            '{"id":"pkcs11-1","type":"pkcs11","pin":"1234"}' \
+            '{"id":"pkcs11-1","type":"pkcs11","pin":"1234","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}' \
+            '{"id":"filesystem-1","type":"filesystem","storage_directory":"/crypto/fs","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}' \
+            '{"id":"pkcs11-1","type":"pkcs11"}'; do
+            if result=$("${render[@]}" --set-json "services.kms.cryptoEngines.engines=[$engine]" 2>&1); then
+              echo "Helm accepted invalid crypto engine PIN settings"
+              exit 1
+            fi
+            if ! grep -Fq 'specifications of the schema' <<<"$result" ||
+              ! grep -Eq 'cryptoEngines(\.engines\.|/engines/)0' <<<"$result"; then
+              printf 'Helm did not report a schema error for the PKCS11 engine:\n%s\n' "$result" >&2
+              exit 1
+            fi
+          done
+
+          expect_pin_collision() {
+            local expected=$1 result
+            shift
+            if result=$("${render[@]}" --set-json "$@" 2>&1); then
+              printf 'Helm accepted a PKCS11 PIN environment collision (expected: %s)\n' "$expected" >&2
+              return 1
+            fi
+            if ! grep -Fq "$expected" <<<"$result"; then
+              printf 'Helm did not report the expected PKCS11 PIN environment collision:\n%s\n' "$result" >&2
+              return 1
+            fi
+          }
+
+          engine='{"id":"pkcs11-1","type":"pkcs11","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}'
+          other_engine='{"id":"other","type":"pkcs11","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"},"module_extra_options":{"env":{"LAMASSU_PKCS11_PIN_PKCS11_1":"test"}}}'
+          expect_pin_collision "generate the same PIN environment variable name 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            "services.kms.cryptoEngines.engines=[$engine,${engine/pkcs11-1/pkcs11_1}]"
+          expect_pin_collision "services.kms.extraEnv defines generated PKCS11 PIN environment variable 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            'services.kms.extraEnv=[{"name":"LAMASSU_PKCS11_PIN_PKCS11_1","value":"test"}]'
+          expect_pin_collision "PKCS11 engine 'other' module_extra_options.env defines generated PKCS11 PIN environment variable 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            "services.kms.cryptoEngines.engines=[$other_engine,$engine]"
 
       - name: Verify TLS provider-specific resources
         if: steps.list-changed.outputs.changed == 'true'
@@ -622,12 +757,17 @@ jobs:
           kubectl create secret generic kms-pkcs11-sidecar-ssh-key \
             --from-file=.key="$key_dir/ssh-key" \
             -n lamassu-test
+
+          kubectl create secret generic hsm-credentials \
+            --from-literal=user-pin=1234 \
+            --from-literal=so-pin=5432 \
+            -n lamassu-test
+
           helm install hsm charts/softhsm -n lamassu-test \
             --set-string image="ghcr.io/lamassuiot/softhsm:ci-local" \
             --set-string global.imagePullPolicy=IfNotPresent \
             --set-string ssh.authorizedKeys="$(cat "$key_dir/ssh-key.pub")" \
-            --set-string softhsm.pin="1234" \
-            --set-string softhsm.so_pin="5432" \
+            --set-string softhsm.existingSecret=hsm-credentials \
             --wait
 
       # KNOWN ISSUE: this currently still fails when testing

@@ -1,3 +1,8 @@
+{{- $hsm := .Values.softhsm -}}
+{{- if or (hasKey $hsm "pin") (hasKey $hsm "so_pin") -}}
+  {{- fail "inline SoftHSM PINs are not supported; remove softhsm.pin and softhsm.so_pin and set softhsm.existingSecret" -}}
+{{- end -}}
+{{- $pinSecret := required "softhsm.existingSecret is required" $hsm.existingSecret -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:  
@@ -36,9 +41,15 @@ spec:
             - name: LABEL
               value: "{{ .Values.softhsm.label }}"
             - name: PIN
-              value: {{ required "softhsm.pin is required and must not be empty" .Values.softhsm.pin | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pinSecret | quote }}
+                  key: {{ required "softhsm.pinKey is required" $hsm.pinKey | quote }}
             - name: SO_PIN
-              value: {{ required "softhsm.so_pin is required and must not be empty" .Values.softhsm.so_pin | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pinSecret | quote }}
+                  key: {{ required "softhsm.soPinKey is required" $hsm.soPinKey | quote }}
             - name: SLOT
               value: "{{ .Values.softhsm.slot }}"
             {{- if .Values.ssh.authorizedKeys }}

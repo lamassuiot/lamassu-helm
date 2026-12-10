@@ -1,16 +1,9 @@
+{{- $provision := .Values.nethsm.provision }}
+{{- if or (hasKey $provision "unlockPassphrase") (hasKey $provision "adminPassphrase") (hasKey $provision.operator "passphrase") }}
+  {{- fail "inline NetHSM passphrases are not supported; remove nethsm.provision.unlockPassphrase, adminPassphrase and operator.passphrase and set nethsm.provision.existingSecret" }}
+{{- end }}
 {{- if .Values.nethsm.enabled }}
-{{- $unlockPassphraseLength := len .Values.nethsm.provision.unlockPassphrase }}
-{{- $adminPassphraseLength := len .Values.nethsm.provision.adminPassphrase }}
-{{- $operatorPassphraseLength := len .Values.nethsm.provision.operator.passphrase }}
-{{- if or (lt $unlockPassphraseLength 10) (gt $unlockPassphraseLength 200) }}
-  {{- fail "nethsm.provision.unlockPassphrase must contain 10-200 characters when nethsm.enabled=true" }}
-{{- end }}
-{{- if or (lt $adminPassphraseLength 10) (gt $adminPassphraseLength 200) }}
-  {{- fail "nethsm.provision.adminPassphrase must contain 10-200 characters when nethsm.enabled=true" }}
-{{- end }}
-{{- if or (lt $operatorPassphraseLength 10) (gt $operatorPassphraseLength 200) }}
-  {{- fail "nethsm.provision.operator.passphrase must contain 10-200 characters when nethsm.enabled=true" }}
-{{- end }}
+{{- $secret := required "nethsm.provision.existingSecret is required when nethsm.enabled=true" $provision.existingSecret }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -49,22 +42,34 @@ spec:
             - name: UNLOCK_PASSPHRASE
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "soft.nethsm.fullname" . }}-provision
+                  name: {{ $secret | quote }}
                   key: unlockPassphrase
             - name: ADMIN_PASSPHRASE
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "soft.nethsm.fullname" . }}-provision
+                  name: {{ $secret | quote }}
                   key: adminPassphrase
             - name: OPERATOR_PASSPHRASE
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "soft.nethsm.fullname" . }}-provision
+                  name: {{ $secret | quote }}
                   key: operatorPassphrase
           command:
             - /bin/sh
             - -ec
             - |
+              validate_passphrase() {
+                local LC_ALL=C
+                if [ "${#2}" -lt 10 ] || [ "${#2}" -gt 200 ]; then
+                  printf '%s must contain 10-200 bytes\n' "$1" >&2
+                  exit 1
+                fi
+              }
+
+              validate_passphrase unlockPassphrase "$UNLOCK_PASSPHRASE"
+              validate_passphrase adminPassphrase "$ADMIN_PASSPHRASE"
+              validate_passphrase operatorPassphrase "$OPERATOR_PASSPHRASE"
+
               BASE="https://${NETHSM_HOST}:${NETHSM_PORT}/api/v1"
 
               echo "Waiting for NetHSM at ${BASE} to become reachable..."

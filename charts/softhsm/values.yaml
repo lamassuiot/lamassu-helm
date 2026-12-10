@@ -3,9 +3,10 @@
 # Declare variables to be passed into your templates.
 image: "ghcr.io/lamassuiot/softhsm:dev"
 softhsm:
-  # Required. No default PINs are shipped; set both at install time.
-  pin: ""
-  so_pin: ""
+  # Required. Name of an existing Secret in the release namespace containing both PINs.
+  existingSecret: ""
+  pinKey: user-pin
+  soPinKey: so-pin
   slot: "0"
   label: lamassuHSM
 
@@ -34,12 +35,10 @@ nethsm:
   provision:
     # Container image used by the provisioning Job; it must provide curl.
     image: "curlimages/curl:8.11.0"
-    # Required when nethsm.enabled=true. NetHSM passphrases must contain
-    # 10-200 characters; no defaults are shipped.
-    unlockPassphrase: ""
-    adminPassphrase: ""
+    # Required when nethsm.enabled=true. Secret keys: unlockPassphrase,
+    # adminPassphrase, and operatorPassphrase.
+    existingSecret: ""
     systemTime: "2026-01-01T00:00:00Z"
     operator:
       userId: "operator"
       realName: "Lamassu Operator"
-      passphrase: ""
