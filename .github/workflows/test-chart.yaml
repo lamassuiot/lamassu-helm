@@ -427,7 +427,11 @@ jobs:
               echo "Helm accepted a PKCS11 engine with an inline PIN or without pinSecret"
               exit 1
             fi
-            grep -Fq 'cryptoEngines.engines.0' <<<"$result"
+            if ! grep -Fq 'specifications of the schema' <<<"$result" ||
+              ! grep -Eq 'cryptoEngines(\.engines\.|/engines/)0' <<<"$result"; then
+              printf 'Helm did not report a schema error for the PKCS11 engine:\n%s\n' "$result" >&2
+              exit 1
+            fi
           done
 
       - name: Verify TLS provider-specific resources
