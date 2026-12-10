@@ -6,11 +6,14 @@ SoftHSM exposed over a p11-kit Unix socket forwarded via SSH, and optional Nitro
 
 ## Usage
 
-Create a Secret in the release namespace before installing. This example
-reads the PINs from protected files containing only the PIN, with no trailing
-newline:
+Create the release namespace if it doesn't already exist, then create the PIN
+Secret before installing. Skip the namespace command if the namespace already
+exists. This example reads the PINs from protected files containing only the
+PIN, with no trailing newline:
 
 ```bash
+kubectl create namespace lamassu
+
 kubectl create secret generic hsm-credentials -n lamassu \
   --from-file=user-pin=/secure/path/to/user-pin \
   --from-file=so-pin=/secure/path/to/so-pin
