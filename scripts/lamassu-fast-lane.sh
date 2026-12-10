@@ -467,14 +467,14 @@ cat >>"$target_file" <<EOF
           - name: NETHSM_OPERATOR_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: hsm-nethsm-provision
+                name: hsm-nethsm-credentials
                 key: operatorPassphrase
           - name: NETHSM_ADMIN_USER
             value: admin
           - name: NETHSM_ADMIN_PASSWORD
             valueFrom:
               secretKeyRef:
-                name: hsm-nethsm-provision
+                name: hsm-nethsm-credentials
                 key: adminPassphrase
 EOF
 fi
@@ -549,7 +549,7 @@ cat >>"$target_file" <<EOF
           type: "pkcs11"
           token: "${NETHSM_TOKEN_LABEL}"
           pinSecret:
-            secretName: hsm-nethsm-provision
+            secretName: hsm-nethsm-credentials
             key: operatorPassphrase
           module_path: "/run/nethsm/libnethsm_pkcs11.so"
           module_extra_options:
@@ -1214,6 +1214,18 @@ function install_softhsm() {
         echo -e "\n${RED}Error creating the SoftHSM PIN Secret${NOCOLOR}"
         exit 1
     fi
+    if [ "$WITH_NETHSM" = true ] && ! (
+        set -o pipefail
+        run_kubectl create secret generic hsm-nethsm-credentials \
+            --from-literal=unlockPassphrase="$NETHSM_UNLOCK_PASSPHRASE" \
+            --from-literal=adminPassphrase="$NETHSM_ADMIN_PASSPHRASE" \
+            --from-literal=operatorPassphrase="$NETHSM_OPERATOR_PASSPHRASE" \
+            -n "$NAMESPACE" \
+            --dry-run=client -o yaml | run_kubectl apply -f -
+    ); then
+        echo -e "\n${RED}Error creating the NetHSM provisioning Secret${NOCOLOR}"
+        exit 1
+    fi
 
     helm_path="$SOFTHSM_CHART_PATH"
 
@@ -1224,10 +1236,8 @@ function install_softhsm() {
         --set-string softhsm.slot="$SOFTHSM_SLOT" \
         --set nethsm.enabled=$WITH_NETHSM \
         --set-string nethsm.tokenLabel="$NETHSM_TOKEN_LABEL" \
-        --set-string nethsm.provision.unlockPassphrase="$NETHSM_UNLOCK_PASSPHRASE" \
-        --set-string nethsm.provision.adminPassphrase="$NETHSM_ADMIN_PASSPHRASE" \
+        --set-string nethsm.provision.existingSecret=hsm-nethsm-credentials \
         --set-string nethsm.provision.systemTime="$NETHSM_SYSTEM_TIME" \
-        --set-string nethsm.provision.operator.passphrase="$NETHSM_OPERATOR_PASSPHRASE" \
         --wait
     if [ $? -eq 0 ]; then
         if [ "$WITH_NETHSM" = true ]; then

@@ -436,6 +436,46 @@ jobs:
             exit 1
           fi
 
+      - name: Verify NetHSM provisioning Secret references
+        run: |
+          set -euo pipefail
+
+          render=(helm template hsm charts/softhsm
+            --set-string softhsm.existingSecret=hsm-credentials --set nethsm.enabled=true)
+          secret_args=(--set-string nethsm.provision.existingSecret=nethsm-credentials)
+          manifest=$("${render[@]}" "${secret_args[@]}")
+          for entry in UNLOCK_PASSPHRASE:unlockPassphrase ADMIN_PASSPHRASE:adminPassphrase OPERATOR_PASSPHRASE:operatorPassphrase; do
+            ref=$(grep -F -A 4 -- "- name: ${entry%:*}" <<<"$manifest")
+            grep -Fq 'secretKeyRef:' <<<"$ref"
+            grep -Fq 'name: "nethsm-credentials"' <<<"$ref"
+            grep -Fq "key: ${entry#*:}" <<<"$ref"
+          done
+          if grep -q '^kind: Secret$' <<<"$manifest"; then
+            echo 'NetHSM unexpectedly rendered a Secret'
+            exit 1
+          fi
+          if result=$("${render[@]}" 2>&1) ||
+            ! grep -Fq 'nethsm.provision.existingSecret is required' <<<"$result"; then
+            printf 'NetHSM did not require an existing Secret:\n%s\n' "$result" >&2
+            exit 1
+          fi
+          for field in unlockPassphrase adminPassphrase operator.passphrase; do
+            if result=$("${render[@]}" "${secret_args[@]}" --set-string "nethsm.provision.$field=test-passphrase" 2>&1) ||
+              ! grep -Fq 'inline NetHSM passphrases are not supported' <<<"$result"; then
+              printf 'NetHSM did not reject an inline passphrase:\n%s\n' "$result" >&2
+              exit 1
+            fi
+          done
+
+          script=$(sed -n '/^            - |$/,$ { s/^              //p; }' <<<"$("${render[@]}" "${secret_args[@]}" \
+            --show-only templates/nethsm-provision-job.yaml)")
+          if result=$(UNLOCK_PASSPHRASE=too-short ADMIN_PASSPHRASE=test-admin \
+            OPERATOR_PASSPHRASE=test-operator sh -ec 'curl() { exit 97; }; '"$script" 2>&1) ||
+            ! grep -Fq 'unlockPassphrase must contain 10-200 bytes' <<<"$result"; then
+            printf 'NetHSM Job did not reject an invalid passphrase before contacting NetHSM:\n%s\n' "$result" >&2
+            exit 1
+          fi
+
       - name: Verify PKCS11 HSM PIN Secret references
         if: steps.list-changed.outputs.changed == 'true'
         run: |
