@@ -422,9 +422,10 @@ jobs:
           for engine in \
             '{"id":"pkcs11-1","type":"pkcs11","pin":"1234"}' \
             '{"id":"pkcs11-1","type":"pkcs11","pin":"1234","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}' \
+            '{"id":"filesystem-1","type":"filesystem","storage_directory":"/crypto/fs","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}' \
             '{"id":"pkcs11-1","type":"pkcs11"}'; do
             if result=$("${render[@]}" --set-json "services.kms.cryptoEngines.engines=[$engine]" 2>&1); then
-              echo "Helm accepted a PKCS11 engine with an inline PIN or without pinSecret"
+              echo "Helm accepted invalid crypto engine PIN settings"
               exit 1
             fi
             if ! grep -Fq 'specifications of the schema' <<<"$result" ||
@@ -433,6 +434,28 @@ jobs:
               exit 1
             fi
           done
+
+          expect_pin_collision() {
+            local expected=$1 result
+            shift
+            if result=$("${render[@]}" --set-json "$@" 2>&1); then
+              printf 'Helm accepted a PKCS11 PIN environment collision (expected: %s)\n' "$expected" >&2
+              return 1
+            fi
+            if ! grep -Fq "$expected" <<<"$result"; then
+              printf 'Helm did not report the expected PKCS11 PIN environment collision:\n%s\n' "$result" >&2
+              return 1
+            fi
+          }
+
+          engine='{"id":"pkcs11-1","type":"pkcs11","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}'
+          other_engine='{"id":"other","type":"pkcs11","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"},"module_extra_options":{"env":{"LAMASSU_PKCS11_PIN_PKCS11_1":"test"}}}'
+          expect_pin_collision "generate the same PIN environment variable name 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            "services.kms.cryptoEngines.engines=[$engine,${engine/pkcs11-1/pkcs11_1}]"
+          expect_pin_collision "services.kms.extraEnv defines generated PKCS11 PIN environment variable 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            'services.kms.extraEnv=[{"name":"LAMASSU_PKCS11_PIN_PKCS11_1","value":"test"}]'
+          expect_pin_collision "PKCS11 engine 'other' module_extra_options.env defines generated PKCS11 PIN environment variable 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
+            "services.kms.cryptoEngines.engines=[$other_engine,$engine]"
 
       - name: Verify TLS provider-specific resources
         if: steps.list-changed.outputs.changed == 'true'

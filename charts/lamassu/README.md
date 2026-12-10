@@ -496,6 +496,8 @@ Example values: [ci/pkcs11-incluster-hsm-values.yaml](ci/pkcs11-incluster-hsm-va
 Before installing or upgrading, create the PIN Secret in the release namespace
 with a non-empty PIN at the key named by `pinSecret.key`. If upgrading from
 inline `pin`, follow the [PKCS#11 PIN migration steps](CHANGELOG/3.8.0->4.0.0.md#move-inline-pkcs11-pins-to-secrets).
+Do not override the generated PIN environment variables in
+`services.kms.extraEnv` or an engine's `module_extra_options.env`.
 
 Build the proxy image from [ci/softhsm/proxy.dockerfile](../../../ci/softhsm/proxy.dockerfile), then configure:
 

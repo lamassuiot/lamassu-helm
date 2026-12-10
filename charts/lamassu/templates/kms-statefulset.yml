@@ -152,6 +152,7 @@ spec:
           env:
             {{- include "lamassu.configCredentialEnv" $ | nindent 12 }}
             {{- $pinEnvNames := dict }}
+            {{- $moduleEnvEngines := dict }}
             {{- range $engine := $svc.cryptoEngines.engines }}
             {{- if and (eq $engine.type "pkcs11") $engine.pinSecret }}
             {{- $pinEnvName := include "lamassu.pkcs11PinEnvName" (dict "engineID" $engine.id) }}
@@ -169,12 +170,23 @@ spec:
 
             {{- if eq $engine.type "pkcs11" }}
             {{- range $key, $value := (dig "module_extra_options" "env" dict $engine) }}
+            {{- $_ := set $moduleEnvEngines $key $engine.id }}
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- range $name, $engineID := $moduleEnvEngines }}
+              {{- if hasKey $pinEnvNames $name }}
+                {{- fail (printf "PKCS11 engine '%s' module_extra_options.env defines generated PKCS11 PIN environment variable '%s'. Remove the conflicting entry." $engineID $name) }}
+              {{- end }}
+            {{- end }}
             {{- with $svc.extraEnv }}
+            {{- range . }}
+              {{- if and .name (hasKey $pinEnvNames .name) }}
+                {{- fail (printf "services.kms.extraEnv defines generated PKCS11 PIN environment variable '%s'. Remove the conflicting entry." .name) }}
+              {{- end }}
+            {{- end }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           {{- include "lamassu.httpProbe" (dict "name" "livenessProbe" "probe" $svc.livenessProbe "port" $svc.port) | nindent 10 }}
