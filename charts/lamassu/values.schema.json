@@ -587,9 +587,6 @@
                 "$ref": "#/definitions/pinSecret"
               }
             },
-            "not": {
-              "required": ["pin", "pinSecret"]
-            },
             "allOf": [
               {
                 "if": {
@@ -600,7 +597,12 @@
                     }
                   }
                 },
-                "then": {},
+                "then": {
+                  "required": ["pinSecret"],
+                  "properties": {
+                    "pin": false
+                  }
+                },
                 "else": {
                   "not": {
                     "required": ["pinSecret"]

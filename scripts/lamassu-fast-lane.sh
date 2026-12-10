@@ -533,7 +533,9 @@ cat >>"$target_file" <<EOF
         - id: "pkcs11-softhsm"
           type: "pkcs11"
           token: "${SOFTHSM_LABEL}"
-          pin: "${SOFTHSM_PIN}"
+          pinSecret:
+            secretName: hsm-credentials
+            key: user-pin
           module_path: "/run/p11-kit-modules/p11-kit-client.so"
           module_extra_options:
             env:
@@ -546,7 +548,9 @@ cat >>"$target_file" <<EOF
         - id: "pkcs11-nethsm"
           type: "pkcs11"
           token: "${NETHSM_TOKEN_LABEL}"
-          pin: "${NETHSM_OPERATOR_PASSPHRASE}"
+          pinSecret:
+            secretName: hsm-nethsm-provision
+            key: operatorPassphrase
           module_path: "/run/nethsm/libnethsm_pkcs11.so"
           module_extra_options:
             env:
@@ -851,6 +855,16 @@ if [ "$WITH_HSM" = true ]; then
         --from-file=.key="$SOFTHSM_SSH_PRIVATE_KEY_FILE" \
         -n "$NAMESPACE" \
         --dry-run=client -o yaml | run_kubectl apply -f -
+    if ! (
+        set -o pipefail
+        run_kubectl create secret generic hsm-credentials \
+            --from-literal=user-pin="$SOFTHSM_PIN" \
+            -n "$NAMESPACE" \
+            --dry-run=client -o yaml | run_kubectl apply -f -
+    ); then
+        echo -e "\n${RED}Error creating the SoftHSM PIN Secret${NOCOLOR}"
+        exit 1
+    fi
     create_softhsm_kms_override_file softhsm-kms.yaml
     yq eval-all '. as $item ireduce ({}; . * $item )' lamassu.yaml softhsm-kms.yaml -i
     rm softhsm-kms.yaml

@@ -404,36 +404,31 @@ jobs:
         run: |
           set -euo pipefail
 
-          helm template lamassu charts/lamassu \
-            --namespace lamassu-test \
-            -f charts/lamassu/ci/pkcs11-incluster-hsm-values.yaml \
-            >/tmp/lamassu-pkcs11-secret.yaml
+          render=(helm template lamassu charts/lamassu --namespace lamassu-test
+            -f charts/lamassu/ci/pkcs11-incluster-hsm-values.yaml)
+          statefulset=$("${render[@]}" --show-only templates/kms-statefulset.yml)
+          pin_env=$(grep -F -A 4 'name: "LAMASSU_PKCS11_PIN_PKCS11_1"' <<<"$statefulset")
+          grep -Fq 'secretKeyRef:' <<<"$pin_env"
+          grep -Fq 'name: "hsm-credentials"' <<<"$pin_env"
+          grep -Fq 'key: "user-pin"' <<<"$pin_env"
 
-          # The KMS container must reference the Secret, not contain its value.
-          grep -Fq 'name: "hsm-credentials"' /tmp/lamassu-pkcs11-secret.yaml
-          grep -Fq 'key: "user-pin"' /tmp/lamassu-pkcs11-secret.yaml
-          grep -Fq 'secretKeyRef:' /tmp/lamassu-pkcs11-secret.yaml
-          # The KMS container must use the generated environment variable.
-          grep -Fq 'name: "LAMASSU_PKCS11_PIN_PKCS11_1"' \
-            /tmp/lamassu-pkcs11-secret.yaml
-
-          # The KMS ConfigMap must tell the backend which environment variable to read.
-          grep -Fq 'pin_env: LAMASSU_PKCS11_PIN_PKCS11_1' \
-            /tmp/lamassu-pkcs11-secret.yaml
-
-          # The internal pinSecret chart value must not leak into the ConfigMap.
-          config_map=$(awk '
-            /^kind: ConfigMap$/ { in_cm=1 }
-            in_cm && /^  name: lamassu-kms-config$/ { found=1 }
-            found { print }
-            found && /^---$/ { exit }
-          ' /tmp/lamassu-pkcs11-secret.yaml)
-
-          test -n "$config_map"
-          if grep -Eq 'pinSecret|hsm-credentials|user-pin' <<<"$config_map"; then
-            echo "PKCS11 Secret reference leaked into the KMS ConfigMap"
+          config_map=$("${render[@]}" --show-only templates/kms-configmap.yml)
+          grep -Fq 'id: pkcs11-1' <<<"$config_map"
+          if grep -Eq '(^[[:space:]]+pin:|pin_env:|pinSecret|hsm-credentials|user-pin)' <<<"$config_map"; then
+            echo "Unexpected PKCS11 PIN configuration in the KMS ConfigMap"
             exit 1
           fi
+
+          for engine in \
+            '{"id":"pkcs11-1","type":"pkcs11","pin":"1234"}' \
+            '{"id":"pkcs11-1","type":"pkcs11","pin":"1234","pinSecret":{"secretName":"hsm-credentials","key":"user-pin"}}' \
+            '{"id":"pkcs11-1","type":"pkcs11"}'; do
+            if result=$("${render[@]}" --set-json "services.kms.cryptoEngines.engines=[$engine]" 2>&1); then
+              echo "Helm accepted a PKCS11 engine with an inline PIN or without pinSecret"
+              exit 1
+            fi
+            grep -Fq 'cryptoEngines.engines.0' <<<"$result"
+          done
 
       - name: Verify TLS provider-specific resources
         if: steps.list-changed.outputs.changed == 'true'

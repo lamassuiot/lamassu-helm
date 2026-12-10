@@ -344,10 +344,9 @@ services:
     cryptoEngines:
       # -- Default engine ID to be used for the KMS component
       defaultEngineID: "filesystem-1"
-      # -- Crypto engine configurations. For PKCS#11 engines, the PIN can be
-      #    provided through a Kubernetes Secret using `pinSecret` instead of
-      #    the inline `pin` field. The Secret must exist in the release namespace.
-      #    Requires KMS image version >= VERSION, which adds support for `pin_env`.
+      # -- Crypto engine configurations. PKCS#11 engines require `pinSecret`
+      #    referencing a key in an existing Kubernetes Secret in the release namespace.
+      #    Inline `pin` values are not supported.
       #    Example:
       #      - id: "pkcs11-1"
       #        type: "pkcs11"

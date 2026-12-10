@@ -2,8 +2,6 @@
 {{- $engines := deepCopy $svc.cryptoEngines.engines -}}
 {{- range $engine := $engines -}}
   {{- if and (eq $engine.type "pkcs11") $engine.pinSecret -}}
-    {{- $pinEnvName := include "lamassu.pkcs11PinEnvName" (dict "engineID" $engine.id) -}}
-    {{- $_ := set $engine "pin_env" $pinEnvName -}}
     {{- $_ := unset $engine "pinSecret" -}}
   {{- end -}}
 {{- end -}}
