@@ -164,7 +164,7 @@ function usage() {
     echo " --tls-key                    Path to the PEM encoded key used for downstream communications"
     echo " -l, --local-chart-path       Path to the local chart folder"
     echo " -ip, --gateway-ip            IP address to set as the Envoy Gateway address (overrides auto-detected host IPs)"
-    echo " --otel                       Deploy Victoria Logs, VictoriaTraces, Jaeger & an OTel Collector (fan-out) and configure OpenTelemetry in supported Lamassu services (AWS Connector, authz, wfx and the UI are not instrumented)"
+    echo " --otel                       Deploy Victoria Logs, VictoriaTraces, Jaeger & an OTel Collector (fan-out) and configure OpenTelemetry in supported Lamassu services (AWS Connector, wfx and the UI are not instrumented)"
     echo " --development               Enables the UI terminal, fully provisions the Keycloak lamassu user (FIXED lamassu/lamassu password that is never rotated, no first-login profile/password steps), and allows any redirect URI/web origin for the frontend client. NOT for production"
     echo " --sample-data                Populate Lamassu with sample data (CAs, profiles, certificates, DMS, devices) after installation"
     echo " --softhsm-chart-path         Path to the local SoftHSM chart folder. Default: charts/softhsm in this repository"

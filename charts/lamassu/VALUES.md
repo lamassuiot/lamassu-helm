@@ -77,7 +77,7 @@ Kubernetes: `>=1.24.0-0`
 | observability.routes.traces.hostname | string | `"victoria-traces"` | Backend service for the VictoriaTraces UI (vmui) |
 | observability.routes.traces.path | string | `"/infra/traces"` | Path prefix at which VictoriaTraces UI is exposed through the gateway |
 | observability.routes.traces.port | int | `10428` | Backend port for the VictoriaTraces UI |
-| observability.traces.basePath | string | `""` | Base path for the OTLP traces ingestion endpoint (empty = standard /v1/traces) |
+| observability.traces.basePath | string | `"/v1/traces"` | Path of the OTLP traces ingestion endpoint. Must be set explicitly: the Lamassu OTel SDK posts to "/" when it is empty, which the collector answers with 404 |
 | observability.traces.hostname | string | `"otel-collector"` |  |
 | observability.traces.port | int | `4318` | OTLP HTTP port exposed by the OTel Collector |
 | observability.traces.scheme | string | `"http"` | Scheme for the OTLP traces endpoint (http | https) |

@@ -135,8 +135,8 @@ observability:
     port: 4318
     # -- Scheme for the OTLP traces endpoint (http | https)
     scheme: http
-    # -- Base path for the OTLP traces ingestion endpoint (empty = standard /v1/traces)
-    basePath: ""
+    # -- Path of the OTLP traces ingestion endpoint. Must be set explicitly: the Lamassu OTel SDK posts to "/" when it is empty, which the collector answers with 404
+    basePath: "/v1/traces"
   logs:
     # -- Hostname of the Victoria Logs OTLP HTTP endpoint (deployed by --otel fastlane flag)
     hostname: "victoria-logs"
