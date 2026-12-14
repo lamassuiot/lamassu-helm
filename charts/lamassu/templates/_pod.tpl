@@ -89,6 +89,26 @@ securityContext:
 {{- end }}
 {{- end -}}
 
+{{- define "lamassu.awsSDKCredentialEnv" -}}
+- name: AWS_ACCESS_KEY_ID
+  valueFrom:
+    secretKeyRef:
+      name: {{ .name | quote }}
+      key: {{ .accessKeyIDKey | default "access_key_id" | quote }}
+- name: AWS_SECRET_ACCESS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ .name | quote }}
+      key: {{ .secretAccessKeyKey | default "secret_access_key" | quote }}
+{{- if .sessionTokenKey }}
+- name: AWS_SESSION_TOKEN
+  valueFrom:
+    secretKeyRef:
+      name: {{ .name | quote }}
+      key: {{ .sessionTokenKey | quote }}
+{{- end }}
+{{- end }}
+
 {{/*
 Expose the credential environment variables expected by lamassuiot's config
 loader. The application receives Secret-backed values directly; the ConfigMap

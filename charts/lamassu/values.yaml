@@ -346,7 +346,8 @@ services:
       defaultEngineID: "filesystem-1"
       # -- Crypto engine configurations. PKCS#11 engines require `pinSecret`
       #    referencing a key in an existing Kubernetes Secret in the release namespace.
-      #    Inline `pin` values are not supported.
+      #    Static AWS engines require `credentialsSecret` and `access_key_id`.
+      #    Inline PKCS#11 PINs, AWS secret access keys, and AWS session tokens are not supported.
       #    Example:
       #      - id: "pkcs11-1"
       #        type: "pkcs11"

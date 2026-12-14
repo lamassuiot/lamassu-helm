@@ -444,6 +444,25 @@
       },
       "additionalProperties": false
     },
+    "awsCryptoEngineCredentialsSecret": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        },
+        "secretAccessKeyKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "sessionTokenKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
     "imagePullSecrets": {
       "type": "array",
       "items": {
@@ -606,6 +625,62 @@
                 "else": {
                   "not": {
                     "required": ["pinSecret"]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": { "enum": ["aws_kms", "aws_secrets_manager"] }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "secret_access_key": false,
+                    "session_token": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "required": ["auth_method"],
+                  "properties": {
+                    "type": { "enum": ["aws_kms", "aws_secrets_manager"] },
+                    "auth_method": { "const": "static" }
+                  }
+                },
+                "then": {
+                  "required": ["access_key_id", "credentialsSecret"],
+                  "properties": {
+                    "access_key_id": { "type": "string", "minLength": 1 },
+                    "credentialsSecret": { "$ref": "#/definitions/awsCryptoEngineCredentialsSecret" }
+                  }
+                },
+                "else": {
+                  "if": {
+                    "properties": {
+                      "type": { "enum": ["aws_kms", "aws_secrets_manager"] },
+                      "auth_method": { "const": "default" }
+                    }
+                  },
+                  "then": {
+                    "if": { "required": ["credentialsSecret"] },
+                    "then": {
+                      "properties": {
+                        "access_key_id": false,
+                        "credentialsSecret": {
+                          "allOf": [
+                            { "$ref": "#/definitions/awsCredentialsSecret" },
+                            { "properties": { "name": { "minLength": 1 } } }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "credentialsSecret": false
+                    }
                   }
                 }
               }
