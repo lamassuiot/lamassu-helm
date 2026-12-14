@@ -534,6 +534,102 @@ jobs:
           expect_pin_collision "PKCS11 engine 'other' module_extra_options.env defines generated PKCS11 PIN environment variable 'LAMASSU_PKCS11_PIN_PKCS11_1'" \
             "services.kms.cryptoEngines.engines=[$other_engine,$engine]"
 
+      - name: Verify AWS crypto engine credential Secrets
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          render=(helm template lamassu charts/lamassu --namespace lamassu-test)
+          kms='{"id":"aws-prod.1","type":"aws_kms","auth_method":"static","access_key_id":"kms-key-id","credentialsSecret":{"name":"kms-credentials","sessionTokenKey":"temporary-token"}}'
+          secrets='{"id":"aws-sm","type":"aws_secrets_manager","auth_method":"static","access_key_id":"sm-key-id","credentialsSecret":{"name":"sm-credentials","secretAccessKeyKey":"custom-key"}}'
+          role='{"id":"aws-role","type":"aws_kms","auth_method":"role","role_arn":"arn:aws:iam::123456789012:role/example"}'
+          default='{"id":"aws-default","type":"aws_secrets_manager","auth_method":"default"}'
+          engines="services.kms.cryptoEngines.engines=[$kms,$secrets,$role,$default]"
+          statefulset=$("${render[@]}" --set-json "$engines" --show-only templates/kms-statefulset.yml)
+
+          verify_ref() {
+            local entry
+            entry=$(grep -E -A 4 -- "- name: \"?$1\"?$" <<<"$statefulset")
+            grep -Fq 'secretKeyRef:' <<<"$entry"
+            grep -Fq "name: \"$2\"" <<<"$entry"
+            grep -Fq "key: \"$3\"" <<<"$entry"
+          }
+          verify_ref LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_1 kms-credentials secret_access_key
+          verify_ref LAMASSU_AWS_SESSION_TOKEN_AWS_PROD_1 kms-credentials temporary-token
+          verify_ref LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_SM sm-credentials custom-key
+          if grep -Eq 'LAMASSU_AWS_(SESSION_TOKEN_AWS_SM|(SECRET_ACCESS_KEY|SESSION_TOKEN)_AWS_(ROLE|DEFAULT))' <<<"$statefulset"; then
+            echo "Unexpected AWS crypto engine credential override" >&2
+            exit 1
+          fi
+
+          config_map=$("${render[@]}" --set-json "$engines" --show-only templates/kms-configmap.yml)
+          grep -Fq 'access_key_id: kms-key-id' <<<"$config_map"
+          grep -Fq 'access_key_id: sm-key-id' <<<"$config_map"
+          grep -Fq 'role_arn: arn:aws:iam::123456789012:role/example' <<<"$config_map"
+          if grep -Eq 'credentialsSecret|kms-credentials|sm-credentials|secret_access_key|session_token' <<<"$config_map"; then
+            echo "Unexpected AWS credential settings in the KMS ConfigMap" >&2
+            exit 1
+          fi
+
+          expect_rejection() {
+            local expected=$1 result
+            shift
+            if result=$("${render[@]}" "$@" 2>&1) || ! grep -Fq "$expected" <<<"$result"; then
+              printf 'Helm did not reject AWS crypto engine settings as expected (%s)\n' "$expected" >&2
+              return 1
+            fi
+          }
+          expect_rejection credentialsSecret --set-json \
+            'services.kms.cryptoEngines.engines=[{"id":"aws","type":"aws_kms","auth_method":"static","access_key_id":"key-id"}]'
+          expect_rejection secret_access_key --set-json \
+            "services.kms.cryptoEngines.engines=[${kms%?},\"secret_access_key\":\"inline-key\"}]"
+          expect_rejection session_token --set-json \
+            "services.kms.cryptoEngines.engines=[${secrets%?},\"session_token\":\"inline-token\"}]"
+          expect_rejection SECRET_ACCESS_KEY --set-json \
+            "services.kms.cryptoEngines.engines=[${kms%?},\"SECRET_ACCESS_KEY\":\"inline-key\"}]"
+          expect_rejection AUTH_METHOD --set-json \
+            'services.kms.cryptoEngines.engines=[{"id":"aws","type":"aws_kms","AUTH_METHOD":"static","access_key_id":"key-id"}]'
+          expect_rejection credentialsSecret --set-json \
+            "services.kms.cryptoEngines.engines=[${kms/\"static\"/\"role\"}]"
+          expect_rejection LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_1 --set-json \
+            "services.kms.cryptoEngines.engines=[$kms,${secrets/aws-sm/aws_prod-1}]"
+          expect_rejection 'duplicate engine ID' --set-json \
+            "services.kms.cryptoEngines.engines=[$kms,${role/aws-role/aws-prod.1}]"
+          expect_rejection LAMASSU_AWS_SESSION_TOKEN_AWS_SM --set-json "$engines" --set-json \
+            'services.kms.extraEnv=[{"name":"LAMASSU_AWS_SESSION_TOKEN_AWS_SM","value":"inline-token"}]'
+
+          default_secret='{"id":"aws-default","type":"aws_secrets_manager","auth_method":"default","credentialsSecret":{"name":"aws-sdk-credentials","accessKeyIDKey":"custom-id","sessionTokenKey":"temporary-token"}}'
+          filesystem='{"id":"filesystem-1","type":"filesystem","storage_directory":"/crypto/fs"}'
+          engines="services.kms.cryptoEngines.engines=[$filesystem,$default_secret]"
+          statefulset=$("${render[@]}" --set-json "$engines" --show-only templates/kms-statefulset.yml)
+          verify_ref AWS_ACCESS_KEY_ID aws-sdk-credentials custom-id
+          verify_ref AWS_SECRET_ACCESS_KEY aws-sdk-credentials secret_access_key
+          verify_ref AWS_SESSION_TOKEN aws-sdk-credentials temporary-token
+          config_map=$("${render[@]}" --set-json "$engines" --show-only templates/kms-configmap.yml)
+          grep -Fq 'auth_method: default' <<<"$config_map"
+          if grep -Eq 'credentialsSecret|aws-sdk-credentials|access_key_id|secret_access_key|session_token' <<<"$config_map"; then
+            echo "Unexpected AWS SDK credential settings in the KMS ConfigMap" >&2
+            exit 1
+          fi
+
+          implicit_default='{"id":"aws-default","type":"aws_kms","credentialsSecret":{"name":"aws-sdk-credentials"}}'
+          statefulset=$("${render[@]}" --set-json "services.kms.cryptoEngines.engines=[$implicit_default]" --show-only templates/kms-statefulset.yml)
+          verify_ref AWS_ACCESS_KEY_ID aws-sdk-credentials access_key_id
+          verify_ref AWS_SECRET_ACCESS_KEY aws-sdk-credentials secret_access_key
+          if grep -Eq 'name: "?AWS_SESSION_TOKEN"?$' <<<"$statefulset"; then
+            echo "Unexpected AWS SDK session token" >&2
+            exit 1
+          fi
+
+          for second_engine in "$kms" "$role" "${default/aws-default/second-default}"; do
+            expect_rejection 'exactly one AWS crypto engine' --set-json \
+              "services.kms.cryptoEngines.engines=[$default_secret,$second_engine]"
+          done
+          expect_rejection access_key_id --set-json \
+            "services.kms.cryptoEngines.engines=[${default_secret%?},\"access_key_id\":\"inline-id\"}]"
+          expect_rejection AWS_SESSION_TOKEN --set-json "services.kms.cryptoEngines.engines=[$implicit_default]" --set-json \
+            'services.kms.extraEnv=[{"name":"AWS_SESSION_TOKEN","value":"inline-token"}]'
+
       - name: Verify TLS provider-specific resources
         if: steps.list-changed.outputs.changed == 'true'
         run: |

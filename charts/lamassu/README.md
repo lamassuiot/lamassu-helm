@@ -243,8 +243,9 @@ referenced Secret must exist before the migration hook starts.
 Kubernetes Secrets require appropriate RBAC and encryption-at-rest
 configuration; authorized namespace users can read them. Lamassu receives
 Secret values through environment variables, so restart affected pods after
-rotation. Inline AWS connector credentials, KMS crypto-engine values, and VA S3
-settings remain ConfigMap-backed and should have appropriate access controls.
+rotation. Inline AWS connector credentials, other KMS crypto-engine settings,
+and VA S3 settings remain ConfigMap-backed and should have appropriate access
+controls.
 
 ### AWS connector credentials
 
@@ -279,10 +280,53 @@ follow the [inline AWS credential migration steps](CHANGELOG/3.8.0-%3E4.0.0.md#m
 to remove the old values and verify the upgraded connector.
 
 Connector instances using IAM roles or another default credential-chain
-provider can omit `credentialsSecret`. Per-engine KMS Secret references are
-not supported by this chart. KMS engines can share a workload identity with
-`auth_method: default` or select a role per engine with `auth_method: role` and
-`role_arn`.
+provider can omit `credentialsSecret`.
+
+### AWS crypto engine credentials
+
+Prefer workload identity or IAM roles. AWS crypto engines can share a workload
+identity with `auth_method: default` and no `credentialsSecret`, or select a
+role per engine with `auth_method: role` and `role_arn`.
+
+Inline `secret_access_key` and `session_token` are rejected for both `aws_kms`
+and `aws_secrets_manager`. A referenced Secret must already exist in the
+release namespace.
+
+**Static authentication.** With `auth_method: static`,
+keep `access_key_id` in Helm values and reference an existing Kubernetes Secret
+for the secret access key and optional session token. This requires a KMS image that includes
+[lamassuiot/lamassuiot#912](https://github.com/lamassuiot/lamassuiot/pull/912).
+
+```yaml
+services:
+  kms:
+    cryptoEngines:
+      defaultEngineID: aws-prod.1
+      engines:
+        - id: aws-prod.1
+          type: aws_kms
+          region: eu-west-1
+          auth_method: static
+          access_key_id: EXAMPLE_ACCESS_KEY_ID
+          credentialsSecret:
+            name: aws-kms-credentials
+```
+
+**Default authentication with a Secret.** If the KMS workload has exactly one
+AWS crypto engine, use the same example with `auth_method: default` (or omit
+`auth_method`), remove `access_key_id`, and put it in the Secret instead. The
+chart injects `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optionally
+`AWS_SESSION_TOKEN` into the KMS container. It rejects this configuration if
+a second AWS engine is present, because these variables are shared by the
+whole container. Non-AWS engines do not count toward this limit.
+
+The chart reads the Secret keys `access_key_id` (default auth only) and
+`secret_access_key` unless you set `credentialsSecret.accessKeyIDKey` or
+`credentialsSecret.secretAccessKeyKey`, respectively.
+For temporary credentials, also set `credentialsSecret.sessionTokenKey` to
+the key holding the session token. Restart KMS pods after rotating the Secret.
+If upgrading from inline credentials, follow the
+[AWS crypto engine migration steps](CHANGELOG/3.8.0-%3E4.0.0.md#move-inline-aws-crypto-engine-credentials-to-secrets).
 
 ### Fast-lane testing
 

@@ -152,6 +152,15 @@ spec:
           env:
             {{- include "lamassu.configCredentialEnv" $ | nindent 12 }}
             {{- $pinEnvNames := dict }}
+            {{- $awsEnvNames := dict }}
+            {{- $engineIDs := dict }}
+            {{- $awsEngineCount := 0 }}
+            {{- range $engine := $svc.cryptoEngines.engines }}
+              {{- $_ := set $engineIDs $engine.id (add1 (get $engineIDs $engine.id)) }}
+              {{- if has $engine.type (list "aws_kms" "aws_secrets_manager") }}
+                {{- $awsEngineCount = add1 $awsEngineCount }}
+              {{- end }}
+            {{- end }}
             {{- $moduleEnvEngines := dict }}
             {{- range $engine := $svc.cryptoEngines.engines }}
             {{- if and (eq $engine.type "pkcs11") $engine.pinSecret }}
@@ -168,6 +177,35 @@ spec:
                   key: {{ $engine.pinSecret.key | quote }}
             {{- end }}
 
+            {{- if and $engine.credentialsSecret (eq ($engine.auth_method | default "default") "default") }}
+              {{- if ne (int $awsEngineCount) 1 }}
+                {{- fail (printf "AWS engine %q: default authentication with credentialsSecret requires exactly one AWS crypto engine. Use per-engine static credentials or omit credentialsSecret to use the normal AWS provider chain." $engine.id) }}
+              {{- end }}
+              {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" "AWS_SESSION_TOKEN" }}
+                {{- $_ := set $awsEnvNames . $engine.id }}
+              {{- end }}
+            {{- include "lamassu.awsSDKCredentialEnv" $engine.credentialsSecret | nindent 12 }}
+            {{- else if $engine.credentialsSecret }}
+              {{- if gt (int (get $engineIDs $engine.id)) 1 }}
+                {{- fail (printf "AWS credentialsSecret cannot be used with duplicate engine ID %q." $engine.id) }}
+              {{- end }}
+              {{- $suffix := regexReplaceAll "[^A-Z0-9]" ($engine.id | upper) "_" }}
+              {{- range $field, $key := dict "SECRET_ACCESS_KEY" ($engine.credentialsSecret.secretAccessKeyKey | default "secret_access_key") "SESSION_TOKEN" ($engine.credentialsSecret.sessionTokenKey | default "") }}
+                {{- $name := printf "LAMASSU_AWS_%s_%s" $field $suffix }}
+                {{- if hasKey $awsEnvNames $name }}
+                  {{- fail (printf "AWS engines %q and %q generate the same credential environment variable %q. Use distinct engine IDs." (get $awsEnvNames $name) $engine.id $name) }}
+                {{- end }}
+                {{- $_ := set $awsEnvNames $name $engine.id }}
+                {{- if $key }}
+            - name: {{ $name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $engine.credentialsSecret.name | quote }}
+                  key: {{ $key | quote }}
+                {{- end }}
+              {{- end }}
+            {{- end }}
+
             {{- if eq $engine.type "pkcs11" }}
             {{- range $key, $value := (dig "module_extra_options" "env" dict $engine) }}
             {{- $_ := set $moduleEnvEngines $key $engine.id }}
@@ -180,11 +218,17 @@ spec:
               {{- if hasKey $pinEnvNames $name }}
                 {{- fail (printf "PKCS11 engine '%s' module_extra_options.env defines generated PKCS11 PIN environment variable '%s'. Remove the conflicting entry." $engineID $name) }}
               {{- end }}
+              {{- if hasKey $awsEnvNames $name }}
+                {{- fail (printf "PKCS11 engine %q module_extra_options.env defines reserved AWS credential environment variable %q. Remove the conflicting entry." $engineID $name) }}
+              {{- end }}
             {{- end }}
             {{- with $svc.extraEnv }}
             {{- range . }}
               {{- if and .name (hasKey $pinEnvNames .name) }}
                 {{- fail (printf "services.kms.extraEnv defines generated PKCS11 PIN environment variable '%s'. Remove the conflicting entry." .name) }}
+              {{- end }}
+              {{- if and .name (hasKey $awsEnvNames .name) }}
+                {{- fail (printf "services.kms.extraEnv defines reserved AWS credential environment variable %q. Remove the conflicting entry." .name) }}
               {{- end }}
             {{- end }}
             {{- toYaml . | nindent 12 }}
