@@ -589,6 +589,10 @@ jobs:
             "services.kms.cryptoEngines.engines=[${kms%?},\"SECRET_ACCESS_KEY\":\"inline-key\"}]"
           expect_rejection AUTH_METHOD --set-json \
             'services.kms.cryptoEngines.engines=[{"id":"aws","type":"aws_kms","AUTH_METHOD":"static","access_key_id":"key-id"}]'
+          expect_rejection 'use lowercase' --set-json \
+            'services.kms.cryptoEngines.engines=[{"id":"aws","type":"AWS_KMS"}]'
+          expect_rejection 'use lowercase' --set-json \
+            'services.kms.cryptoEngines.engines=[{"id":"aws","type":"aws_secrets_manager","Type":"AWS_SECRETS_MANAGER"}]'
           expect_rejection credentialsSecret --set-json \
             "services.kms.cryptoEngines.engines=[${kms/\"static\"/\"role\"}]"
           expect_rejection LAMASSU_AWS_SECRET_ACCESS_KEY_AWS_PROD_1 --set-json \

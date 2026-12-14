@@ -1,14 +1,19 @@
 {{- $svc := include "lamassu.svc.merged" (dict "root" $ "svcKey" "kms") | fromYaml -}}
 {{- $engines := deepCopy $svc.cryptoEngines.engines -}}
+{{- $awsTypes := list "aws_kms" "aws_secrets_manager" -}}
 {{- range $engine := $engines -}}
-  {{- $isAWS := or (eq $engine.type "aws_kms") (eq $engine.type "aws_secrets_manager") -}}
+  {{- $isAWS := has $engine.type $awsTypes -}}
   {{- /* The backend lowercases config keys before checking AWS authentication. */ -}}
   {{- range $key, $value := $engine -}}
     {{- $lowerKey := lower $key -}}
-    {{- if ne $key $lowerKey -}}
-      {{- if or (and $isAWS (has $lowerKey (list "id" "type" "auth_method" "access_key_id" "secret_access_key" "session_token"))) (and (eq $lowerKey "type") (has $value (list "aws_kms" "aws_secrets_manager"))) -}}
-        {{- fail (printf "AWS crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for secret values." $engine.id $key) -}}
+    {{- if and (eq $lowerKey "type") (kindIs "string" $value) -}}
+      {{- $lowerType := lower $value -}}
+      {{- if and (has $lowerType $awsTypes) (or (ne $key "type") (ne $value $lowerType)) -}}
+        {{- fail (printf "AWS crypto engine %q: use lowercase type: %s." $engine.id $lowerType) -}}
       {{- end -}}
+    {{- end -}}
+    {{- if and $isAWS (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "access_key_id" "secret_access_key" "session_token")) -}}
+      {{- fail (printf "AWS crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for secret values." $engine.id $key) -}}
     {{- end -}}
   {{- end -}}
   {{- if and (eq $engine.type "pkcs11") $engine.pinSecret -}}
