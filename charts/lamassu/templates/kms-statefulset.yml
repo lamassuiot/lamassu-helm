@@ -153,12 +153,19 @@ spec:
             {{- include "lamassu.configCredentialEnv" $ | nindent 12 }}
             {{- $pinEnvNames := dict }}
             {{- $awsEnvNames := dict }}
+            {{- $azureEnvNames := dict }}
+            {{- $azureEnvCounts := dict }}
+            {{- $azureTypes := list "azure_keyvault" "azure_keyvault_secrets" }}
             {{- $engineIDs := dict }}
             {{- $awsEngineCount := 0 }}
             {{- range $engine := $svc.cryptoEngines.engines }}
               {{- $_ := set $engineIDs $engine.id (add1 (get $engineIDs $engine.id)) }}
               {{- if has $engine.type (list "aws_kms" "aws_secrets_manager") }}
                 {{- $awsEngineCount = add1 $awsEngineCount }}
+              {{- end }}
+              {{- if and (has $engine.type $azureTypes) (eq ($engine.auth_method | default "") "secret") }}
+                {{- $suffix := regexReplaceAll "[^A-Z0-9]" ($engine.id | upper) "_" }}
+                {{- $_ := set $azureEnvCounts $suffix (add1 (get $azureEnvCounts $suffix)) }}
               {{- end }}
             {{- end }}
             {{- $moduleEnvEngines := dict }}
@@ -177,7 +184,22 @@ spec:
                   key: {{ $engine.pinSecret.key | quote }}
             {{- end }}
 
-            {{- if and $engine.credentialsSecret (eq ($engine.auth_method | default "default") "default") }}
+            {{- if and $engine.credentialsSecret (has $engine.type $azureTypes) }}
+              {{- if gt (int (get $engineIDs $engine.id)) 1 }}
+                {{- fail (printf "Azure credentialsSecret cannot be used with duplicate engine ID %q." $engine.id) }}
+              {{- end }}
+              {{- $suffix := regexReplaceAll "[^A-Z0-9]" ($engine.id | upper) "_" }}
+              {{- $name := printf "LAMASSU_AZURE_CLIENT_SECRET_%s" $suffix }}
+              {{- if gt (int (get $azureEnvCounts $suffix)) 1 }}
+                {{- fail (printf "Multiple Azure engines generate the same credential environment variable %q. Use distinct engine IDs." $name) }}
+              {{- end }}
+              {{- $_ := set $azureEnvNames $name $engine.id }}
+            - name: {{ $name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $engine.credentialsSecret.name | quote }}
+                  key: {{ $engine.credentialsSecret.clientSecretKey | default "client_secret" | quote }}
+            {{- else if and $engine.credentialsSecret (eq ($engine.auth_method | default "default") "default") }}
               {{- if ne (int $awsEngineCount) 1 }}
                 {{- fail (printf "AWS engine %q: default authentication with credentialsSecret requires exactly one AWS crypto engine. Use per-engine static credentials or omit credentialsSecret to use the normal AWS provider chain." $engine.id) }}
               {{- end }}
@@ -221,6 +243,9 @@ spec:
               {{- if hasKey $awsEnvNames $name }}
                 {{- fail (printf "PKCS11 engine %q module_extra_options.env defines reserved AWS credential environment variable %q. Remove the conflicting entry." $engineID $name) }}
               {{- end }}
+              {{- if hasKey $azureEnvNames $name }}
+                {{- fail (printf "PKCS11 engine %q module_extra_options.env defines reserved Azure credential environment variable %q. Remove the conflicting entry." $engineID $name) }}
+              {{- end }}
             {{- end }}
             {{- with $svc.extraEnv }}
             {{- range . }}
@@ -229,6 +254,9 @@ spec:
               {{- end }}
               {{- if and .name (hasKey $awsEnvNames .name) }}
                 {{- fail (printf "services.kms.extraEnv defines reserved AWS credential environment variable %q. Remove the conflicting entry." .name) }}
+              {{- end }}
+              {{- if and .name (hasKey $azureEnvNames .name) }}
+                {{- fail (printf "services.kms.extraEnv defines reserved Azure credential environment variable %q. Remove the conflicting entry." .name) }}
               {{- end }}
             {{- end }}
             {{- toYaml . | nindent 12 }}
