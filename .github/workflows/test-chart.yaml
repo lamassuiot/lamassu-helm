@@ -101,6 +101,10 @@ jobs:
           helm template lamassu charts/lamassu --namespace lamassu-test \
             | kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.29.0
 
+      - name: Verify NetworkPolicy rendering
+        if: steps.list-changed.outputs.changed == 'true'
+        run: bash scripts/test-network-policies.sh
+
       - name: Verify Device Manager SSE rendering
         if: steps.list-changed.outputs.changed == 'true'
         run: |

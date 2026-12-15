@@ -12,6 +12,11 @@ fullnameOverride: ""
 commonLabels: {}
 # -- Annotations added to every chart-managed object.
 commonAnnotations: {}
+# -- Enforce release-scoped ingress isolation for chart-managed workloads. Set
+# to false only when the cluster does not support NetworkPolicy or existing
+# callers have not yet been migrated to the allow-list.
+networkPolicy:
+  enabled: true
 serviceAccount:
   # -- Create a dedicated ServiceAccount for Lamassu workloads.
   create: true
