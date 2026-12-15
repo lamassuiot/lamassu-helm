@@ -539,7 +539,7 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | services.\<svc\>.resources.limits.cpu | string | `"500m"` | Default CPU limit for service containers |
 | services.\<svc\>.resources.limits.memory | string | `"512Mi"` | Default memory limit for service containers |
 | **⚠️ KMS HA Constraint** | | | |
-| — | — | — | `services.kms.replicaCount > 1` and `services.kms.autoscaling.enabled: true` are both blocked when the `filesystem` crypto engine is configured (uses a `ReadWriteOnce` PVC). Switch to an external engine (`hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `pkcs11`) to enable multiple KMS replicas |
+| — | — | — | `services.kms.replicaCount > 1` and `services.kms.autoscaling.enabled: true` are both blocked when the `filesystem` crypto engine is configured (uses a `ReadWriteOnce` PVC). Switch to an external engine (`hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `azure_keyvault`, `azure_keyvault_secrets`, `pkcs11`) to enable multiple KMS replicas |
 | **⚠️ VA HA Constraint** | | | |
 | — | — | — | `services.va.replicaCount > 1` requires `fileStore.type` to be changed from `local` to a shared backend (e.g., S3). With `local`, each replica has its own volume and CRL files are not shared across replicas |
 | **AWS Connector Replicas & Autoscaling** | | | |
@@ -560,7 +560,7 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | — | — | — | `cryptoEngines` must live under `services.kms`; `services.ca.cryptoEngines` is rejected by the schema |
 | services.kms.cryptoEngines.defaultEngineID | string | `"filesystem-1"` | Default crypto engine ID to use |
 | services.kms.cryptoEngines.engines[0].id | string | `"filesystem-1"` | Crypto engine ID |
-| services.kms.cryptoEngines.engines[0].type | string | `"filesystem"` | Engine type: `filesystem`, `pkcs11`, `hashicorp_vault`, `aws_kms`, `aws_secrets_manager` |
+| services.kms.cryptoEngines.engines[0].type | string | `"filesystem"` | Engine type: `filesystem`, `pkcs11`, `hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `azure_keyvault`, `azure_keyvault_secrets` |
 | services.kms.cryptoEngines.engines[0].storage_directory | string | `"/crypto/fs"` | Storage directory for filesystem engine |
 | services.kms.command | list | `[]` | Optional command override for the KMS container, useful for waiting on a forwarded PKCS#11 socket before launch |
 | services.kms.args | list | `[]` | Optional arguments override for the KMS container |
