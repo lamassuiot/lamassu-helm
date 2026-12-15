@@ -36,15 +36,31 @@ render "$default_render" lamassu
 test "$(policy_count "$default_render")" -eq 9
 
 for component in ca kms va ui alerts device-manager dms-manager authz; do
-  envoy_gateway_names=$(yq -r \
+  envoy_selectors=$(yq -r \
     'select(.kind == "NetworkPolicy") |
      select(.spec.podSelector.matchLabels["app.kubernetes.io/component"] == "'"$component"'") |
      .spec.ingress[] |
      select(.from[0].namespaceSelector != null) |
-     .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-name"]' \
+     [
+       .from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"],
+       .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-name"],
+       .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-namespace"]
+     ] | @tsv' \
     "$default_render")
-  grep -qx 'lamassu-gateway' <<<"$envoy_gateway_names"
+  grep -Fxq $'lamassu-test\tlamassu-gateway\tlamassu-test' <<<"$envoy_selectors"
 done
+
+test "$(yq -r \
+  'select(.kind == "NetworkPolicy") |
+   select(.spec.podSelector.matchLabels["app.kubernetes.io/component"] == "wfx") |
+   .spec.ingress[] |
+   select(.from[0].namespaceSelector != null) |
+   [
+     .from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"],
+     .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-name"],
+     .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-namespace"]
+   ] | @tsv' "$default_render" |
+  grep -Fxc $'lamassu-test\tlamassu-gateway\tlamassu-test')" -eq 2
 
 render "$disabled_render" lamassu --set networkPolicy.enabled=false
 assert_no_policies "$disabled_render"
