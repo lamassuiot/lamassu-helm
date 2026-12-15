@@ -589,6 +589,10 @@ jobs:
           expect_rejection LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1 --set-json "$engines" --set-json \
             'services.kms.extraEnv=[{"name":"LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1","value":"example-inline"}]'
 
+          hsm='{"id":"hsm","type":"pkcs11","pinSecret":{"secretName":"hsm-credentials","key":"pin"},"module_extra_options":{"env":{"LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1":"example-inline"}}}'
+          expect_rejection 'module_extra_options.env defines reserved Azure credential environment variable "LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1"' --set-json \
+            "services.kms.cryptoEngines.engines=[$keys,$hsm]"
+
       - name: Verify AWS crypto engine credential Secrets
         if: steps.list-changed.outputs.changed == 'true'
         run: |
