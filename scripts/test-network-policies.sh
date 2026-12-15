@@ -35,6 +35,17 @@ second_release=/tmp/lamassu-network-policy-second.yaml
 render "$default_render" lamassu
 test "$(policy_count "$default_render")" -eq 9
 
+for component in ca kms va ui alerts device-manager dms-manager authz; do
+  envoy_gateway_names=$(yq -r \
+    'select(.kind == "NetworkPolicy") |
+     select(.spec.podSelector.matchLabels["app.kubernetes.io/component"] == "'"$component"'") |
+     .spec.ingress[] |
+     select(.from[0].namespaceSelector != null) |
+     .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-name"]' \
+    "$default_render")
+  grep -qx 'lamassu-gateway' <<<"$envoy_gateway_names"
+done
+
 render "$disabled_render" lamassu --set networkPolicy.enabled=false
 assert_no_policies "$disabled_render"
 
@@ -65,6 +76,15 @@ ca_callers=$(yq -r \
    .spec.ingress[].from[].podSelector.matchLabels["app.kubernetes.io/component"]' \
   "$aws_render")
 grep -qx 'aws-connector-aws-production' <<<"$ca_callers"
+
+authz_callers=$(yq -r \
+  'select(.kind == "NetworkPolicy") |
+   select(.spec.podSelector.matchLabels["app.kubernetes.io/component"] == "authz") |
+   .spec.ingress[].from[].podSelector.matchLabels["app.kubernetes.io/component"]' \
+  "$default_render")
+for caller in ca kms va device-manager dms-manager alerts; do
+  grep -qx "$caller" <<<"$authz_callers"
+done
 
 render "$first_release" first --set networkPolicy.enabled=true
 helm template second "$chart" --namespace "$namespace" --set networkPolicy.enabled=true >"$second_release"

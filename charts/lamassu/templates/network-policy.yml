@@ -21,7 +21,7 @@
   "kms" (list
     (dict "component" "ca" "port" $kms)
     (dict "component" "va" "port" $kms)
-    (dict "component" "envoy" "port" $kms))
+    (dict "envoy" true "port" $kms))
   "va" (list (dict "component" "test" "port" $va) (dict "envoy" true "port" $va))
   "ui" (list (dict "component" "test" "port" $ui) (dict "envoy" true "port" $ui))
   "alerts" (list (dict "envoy" true "port" $alerts))
@@ -38,6 +38,7 @@
     (dict "component" "va" "port" $authz)
     (dict "component" "device-manager" "port" $authz)
     (dict "component" "dms-manager" "port" $authz)
+    (dict "component" "alerts" "port" $authz)
     (dict "envoy" true "port" $authz))
 }}
 {{- $svc := include "lamassu.svc.merged" (dict "root" $ "svcKey" (get $svcKeys $component)) | fromYaml }}
