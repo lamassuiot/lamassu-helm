@@ -63,6 +63,7 @@ Kubernetes: `>=1.24.0-0`
 | migrations.db.image | string | `"ghcr.io/lamassuiot/lamassu-lamassu-db-migration:dev-v4"` |  |
 | nameOverride | string | `""` | Partially override the name used for release-scoped resources. |
 | networkPolicy | object | `{"enabled":true,"envoyNamespace":"envoy-gateway-system"}` | Enforce release-scoped ingress isolation for chart-managed workloads. Set to false only when the cluster does not support NetworkPolicy or existing callers have not yet been migrated to the allow-list. |
+| networkPolicy.envoyNamespace | string | `"envoy-gateway-system"` | Namespace where the Envoy Gateway data plane Pods run. |
 | observability.enabled | bool | `false` | Enable OpenTelemetry instrumentation for Lamassu services that support it. The chart does not configure OpenTelemetry for AWS Connector, wfx or the UI. |
 | observability.logs.basePath | string | `"/insert/opentelemetry/v1/logs"` | Base path for the Victoria Logs OTLP log ingestion endpoint |
 | observability.logs.hostname | string | `"victoria-logs"` |  |
