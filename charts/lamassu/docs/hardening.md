@@ -54,6 +54,11 @@ KMS crypto engine entries reject inline `client_secret`, `secret_access_key`,
 Use `credentialsSecret` for Azure and AWS credentials, and `pinSecret` for
 PKCS#11 PINs.
 
+Every KMS crypto engine entry must use the exact key `type` and a lowercase
+value with no leading or trailing whitespace (for example, `type: pkcs11`).
+Helm rejects malformed values and alternate keys such as `Type` or `TYPE`,
+even if a valid `type` key is also present.
+
 ## Pod Security compatibility and exceptions
 
 Do not assume that every install or upgrade satisfies the Kubernetes
