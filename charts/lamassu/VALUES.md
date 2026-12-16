@@ -176,7 +176,7 @@ Kubernetes: `>=1.24.0-0`
 | services.wfx.enabled | bool | `true` | Enable the Siemens WFX workflow service |
 | services.wfx.extraArgs | list | `[]` | Additional command line arguments for the WFX container. |
 | services.wfx.extraEnv | list | `[]` |  |
-| services.wfx.image | string | `"ghcr.io/siemens/wfx@sha256:a4c369a086ee82828c3858f2c330b4cb1762d7ae2830a4cb5aba56830d86f678"` | Docker image for the WFX component, pinned by digest for immutability.    The image declares UID 65532, so it runs under the chart-wide 65532:65532,    non-root default (see SECURITY.md). |
+| services.wfx.image | string | `"ghcr.io/siemens/wfx@sha256:a4c369a086ee82828c3858f2c330b4cb1762d7ae2830a4cb5aba56830d86f678"` | Docker image for the WFX component, pinned by digest for immutability.    The image declares UID 65532, so it runs under the chart-wide 65532:65532,    non-root default (see docs/hardening.md). |
 | services.wfx.logs.format | string | `"json"` | WFX log format. |
 | services.wfx.logs.level | string | `"debug"` | WFX log level. |
 | services.wfx.managementPort | int | `9081` | WFX northbound/management API port. |

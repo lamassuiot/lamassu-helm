@@ -2,6 +2,8 @@
 
 PKI for Industrial IoT for Kubernetes
 
+For production deployments, see [Hardening a Lamassu Helm deployment](docs/hardening.md).
+
 ## Maintainers
 
 | Name | Email | Url |
@@ -357,26 +359,46 @@ rotating the Secret so the process picks up the new value.
 
 #### Mount an Azure client certificate and key with kubectl
 
-The chart does not mount Azure certificate Secrets. For an existing Helm release,
-you can patch the KMS workload to mount one read-only. You need a PEM certificate
-registered on the Microsoft Entra application and its matching RSA private key, plus
-permission to create Secrets and patch the KMS workload in the release namespace.
+Use these steps if you're adding an Azure crypto engine with certificate
+authentication to an existing Helm release. Azure crypto engines are new in
+4.0.0, so this is optional setup, not a 3.8.0 upgrade requirement. The chart
+does not mount Azure certificate Secrets automatically; patch the KMS workload
+to mount the Secret read-only, regardless of how it was created.
 
-1. Create a TLS Secret from the local files, and look up the KMS workload:
+You need a PEM certificate registered on the Microsoft Entra application and
+its matching PEM RSA private key, plus permission to provision the Secret
+and patch the KMS workload in the release namespace.
+
+1. Make sure a Secret named `azure-kms-client-cert` exists in the Helm release
+   namespace with the certificate under `tls.crt` and the private key under
+   `tls.key`. Either create it directly from local files or use ESO:
+
+   - **Directly from local files:**
+
+     ```sh
+     kubectl -n lamassu create secret tls azure-kms-client-cert \
+       --cert=./client.crt --key=./client.key
+     ```
+
+     Replace `lamassu` with your release namespace.
+   - **With ESO:** Use an `ExternalSecret` backed by a real secret provider
+     to create the same Kubernetes Secret with those two data keys. Wait
+     until the `ExternalSecret` reports `Ready` before continuing. Skip the
+     `kubectl create secret tls` command; don't put a real private key in
+     the Fast Lane Fake store.
+
+2. Look up the KMS workload, using your release name and namespace:
 
    ```sh
    NAMESPACE=lamassu
    RELEASE=lamassu
-
-   kubectl -n "$NAMESPACE" create secret tls azure-kms-client-cert \
-     --cert=./client.crt --key=./client.key
 
    kubectl -n "$NAMESPACE" get deployment,statefulset \
      -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=kms" \
      -o name
    ```
 
-2. Set `KMS_WORKLOAD` to the exact resource printed above, then patch it and
+3. Set `KMS_WORKLOAD` to the exact resource printed above, then patch it and
    wait for the rollout. This example uses the chart's default pod `fsGroup`
    to give the non-root KMS process read access to the files.
 
@@ -405,9 +427,9 @@ permission to create Secrets and patch the KMS workload in the release namespace
 
    `288` is decimal for file mode `0440`.
 
-3. In your Helm values, update the Azure engine entry with these fields. Keep
-   its existing `id`, `type`, `vault_url`, `tenant_id`, and `client_id`, and
-   remove any `credentialsSecret` or inline `client_secret`.
+4. In your Helm values, configure the Azure engine entry with `id`, `type`,
+   `vault_url`, `tenant_id`, and `client_id`, plus the fields below. Do not
+   set `credentialsSecret` or an inline `client_secret` for certificate auth.
 
    ```yaml
    auth_method: certificate

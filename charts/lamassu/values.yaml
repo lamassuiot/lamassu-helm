@@ -399,7 +399,7 @@ services:
     enabled: true
     # -- Docker image for the WFX component, pinned by digest for immutability.
     #    The image declares UID 65532, so it runs under the chart-wide 65532:65532,
-    #    non-root default (see SECURITY.md).
+    #    non-root default (see docs/hardening.md).
     image: ghcr.io/siemens/wfx@sha256:a4c369a086ee82828c3858f2c330b4cb1762d7ae2830a4cb5aba56830d86f678
     # -- WFX command override. The explicit command avoids conflicting flags baked into the image entrypoint.
     command:

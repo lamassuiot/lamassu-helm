@@ -63,6 +63,8 @@ For detailed migration instructions between versions, see the CHANGELOG director
 - cert-manager v1.14.0+ (for TLS certificate management)
 - Envoy Gateway v1.8.0+ (for API Gateway functionality)
 
+For production deployments, see [Hardening a Lamassu Helm deployment](charts/lamassu/docs/hardening.md).
+
 ## Installation
 
 ### Option 1: Standard Installation
