@@ -615,9 +615,9 @@
                 "minLength": 1
               },
               "client_secret": false,
-              "pin": {
-                "type": "string"
-              },
+              "secret_access_key": false,
+              "session_token": false,
+              "pin": false,
               "pinSecret": {
                 "$ref": "#/definitions/pinSecret"
               }
@@ -633,27 +633,11 @@
                   }
                 },
                 "then": {
-                  "required": ["pinSecret"],
-                  "properties": {
-                    "pin": false
-                  }
+                  "required": ["pinSecret"]
                 },
                 "else": {
                   "not": {
                     "required": ["pinSecret"]
-                  }
-                }
-              },
-              {
-                "if": {
-                  "properties": {
-                    "type": { "enum": ["aws_kms", "aws_secrets_manager"] }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "secret_access_key": false,
-                    "session_token": false
                   }
                 }
               },

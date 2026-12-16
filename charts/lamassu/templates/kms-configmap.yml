@@ -2,29 +2,28 @@
 {{- $engines := deepCopy $svc.cryptoEngines.engines -}}
 {{- $awsTypes := list "aws_kms" "aws_secrets_manager" -}}
 {{- $azureTypes := list "azure_keyvault" "azure_keyvault_secrets" -}}
+{{- $secretRefs := dict "client_secret" "credentialsSecret" "secret_access_key" "credentialsSecret" "session_token" "credentialsSecret" "pin" "pinSecret" -}}
 {{- range $engine := $engines -}}
   {{- $isAWS := has $engine.type $awsTypes -}}
   {{- $isAzure := has $engine.type $azureTypes -}}
   {{- /* The backend lowercases config keys before checking engine authentication. */ -}}
   {{- range $key, $value := $engine -}}
     {{- $lowerKey := lower $key -}}
-    {{- if and (eq $lowerKey "type") (kindIs "string" $value) -}}
-      {{- $lowerType := lower $value -}}
-      {{- if and (has $lowerType $awsTypes) (or (ne $key "type") (ne $value $lowerType)) -}}
-        {{- fail (printf "AWS crypto engine %q: use lowercase type: %s." $engine.id $lowerType) -}}
+    {{- if eq $lowerKey "type" -}}
+      {{- if ne $key "type" -}}
+        {{- fail (printf "Crypto engine %q: unsupported config key %q; use lowercase type key \"type\"." $engine.id $key) -}}
       {{- end -}}
-      {{- $azureType := trim $lowerType -}}
-      {{- if and (has $azureType $azureTypes) (or (ne $key "type") (ne $value $azureType)) -}}
-        {{- fail (printf "Azure crypto engine %q: use lowercase type %q without surrounding whitespace." $engine.id $azureType) -}}
+      {{- if and (kindIs "string" $value) (ne $value (trim (lower $value))) -}}
+        {{- fail (printf "Crypto engine %q: use lowercase type without surrounding whitespace." $engine.id) -}}
       {{- end -}}
     {{- end -}}
-    {{- if and $isAWS (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "access_key_id" "secret_access_key" "session_token")) -}}
+    {{- if and $isAWS (ne $key $lowerKey) (has $lowerKey (list "id" "auth_method" "access_key_id")) -}}
       {{- fail (printf "AWS crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for secret values." $engine.id $key) -}}
     {{- end -}}
-    {{- if eq $lowerKey "client_secret" -}}
-      {{- fail (printf "Crypto engine %q: inline %q is not supported; use credentialsSecret for the Azure client secret." $engine.id $key) -}}
+    {{- if hasKey $secretRefs $lowerKey -}}
+      {{- fail (printf "Crypto engine %q: inline %q is not supported; use %s." $engine.id $key (get $secretRefs $lowerKey)) -}}
     {{- end -}}
-    {{- if and $isAzure (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method")) -}}
+    {{- if and $isAzure (ne $key $lowerKey) (has $lowerKey (list "id" "auth_method")) -}}
       {{- fail (printf "Azure crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for the client secret." $engine.id $key) -}}
     {{- end -}}
   {{- end -}}

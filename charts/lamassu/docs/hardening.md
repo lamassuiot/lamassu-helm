@@ -49,6 +49,11 @@ any required volumes.
   Lamassu uses the new value. Pods that consume the Secret through environment
   variables must be recreated to pick up the change.
 
+KMS crypto engine entries reject inline `client_secret`, `secret_access_key`,
+`session_token`, and `pin` regardless of engine type or field capitalization.
+Use `credentialsSecret` for Azure and AWS credentials, and `pinSecret` for
+PKCS#11 PINs.
+
 ## Pod Security compatibility and exceptions
 
 Do not assume that every install or upgrade satisfies the Kubernetes
