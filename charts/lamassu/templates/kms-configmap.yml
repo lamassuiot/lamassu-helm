@@ -1,9 +1,10 @@
 {{- $svc := include "lamassu.svc.merged" (dict "root" $ "svcKey" "kms") | fromYaml -}}
 {{- $engines := deepCopy $svc.cryptoEngines.engines -}}
 {{- $awsTypes := list "aws_kms" "aws_secrets_manager" -}}
+{{- $azureTypes := list "azure_keyvault" "azure_keyvault_secrets" -}}
 {{- range $engine := $engines -}}
   {{- $isAWS := has $engine.type $awsTypes -}}
-  {{- $isAzureSecretRef := and $engine.credentialsSecret (has $engine.type (list "azure_keyvault" "azure_keyvault_secrets")) -}}
+  {{- $isAzure := has $engine.type $azureTypes -}}
   {{- /* The backend lowercases config keys before checking engine authentication. */ -}}
   {{- range $key, $value := $engine -}}
     {{- $lowerKey := lower $key -}}
@@ -12,11 +13,17 @@
       {{- if and (has $lowerType $awsTypes) (or (ne $key "type") (ne $value $lowerType)) -}}
         {{- fail (printf "AWS crypto engine %q: use lowercase type: %s." $engine.id $lowerType) -}}
       {{- end -}}
+      {{- if and (has $lowerType $azureTypes) (or (ne $key "type") (ne $value $lowerType)) -}}
+        {{- fail (printf "Azure crypto engine %q: use lowercase type: %s." $engine.id $lowerType) -}}
+      {{- end -}}
     {{- end -}}
     {{- if and $isAWS (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "access_key_id" "secret_access_key" "session_token")) -}}
       {{- fail (printf "AWS crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for secret values." $engine.id $key) -}}
     {{- end -}}
-    {{- if and $isAzureSecretRef (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "client_secret")) -}}
+    {{- if and $isAzure (eq $lowerKey "client_secret") -}}
+      {{- fail (printf "Azure crypto engine %q: inline %q is not supported; use credentialsSecret for the client secret." $engine.id $key) -}}
+    {{- end -}}
+    {{- if and $isAzure (ne $key $lowerKey) (has $lowerKey (list "id" "auth_method")) -}}
       {{- fail (printf "Azure crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for the client secret." $engine.id $key) -}}
     {{- end -}}
   {{- end -}}

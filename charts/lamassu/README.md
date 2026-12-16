@@ -333,8 +333,8 @@ If upgrading from inline credentials, follow the
 ### Azure Key Vault crypto engine credentials
 
 For `azure_keyvault` and `azure_keyvault_secrets` engines using `auth_method: secret`,
-keep the tenant and client IDs in Helm values and put the client secret in an existing
-Kubernetes Secret in the Helm release namespace.
+`credentialsSecret` is required. Keep the tenant and client IDs in Helm values and
+put the client secret in an existing Kubernetes Secret in the Helm release namespace.
 
 ```yaml
 services:
@@ -353,8 +353,10 @@ services:
 ```
 
 The chart reads the `client_secret` key unless you set `credentialsSecret.clientSecretKey`.
-It injects the Secret reference into the KMS container, not the ConfigMap. Remove any
-inline `client_secret` when using `credentialsSecret`. Restart the KMS pods after
+It injects the Secret reference into the KMS container, not the ConfigMap. The chart
+rejects inline `client_secret` fields. If you previously used an inline value, remove
+it from all Helm values and overrides and rotate the credential: older Helm release
+revisions and rendered ConfigMaps may still contain it. Restart the KMS pods after
 rotating the Secret so the process picks up the new value.
 
 #### Mount an Azure client certificate and key with kubectl

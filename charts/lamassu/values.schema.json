@@ -658,6 +658,18 @@
               },
               {
                 "if": {
+                  "properties": {
+                    "type": { "enum": ["azure_keyvault", "azure_keyvault_secrets"] }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "client_secret": false
+                  }
+                }
+              },
+              {
+                "if": {
                   "required": ["auth_method"],
                   "properties": {
                     "type": { "enum": ["aws_kms", "aws_secrets_manager"] },
@@ -701,12 +713,9 @@
                       }
                     },
                     "then": {
-                      "if": { "required": ["credentialsSecret"] },
-                      "then": {
-                        "properties": {
-                          "client_secret": false,
-                          "credentialsSecret": { "$ref": "#/definitions/azureCryptoEngineCredentialsSecret" }
-                        }
+                      "required": ["credentialsSecret"],
+                      "properties": {
+                        "credentialsSecret": { "$ref": "#/definitions/azureCryptoEngineCredentialsSecret" }
                       }
                     },
                     "else": {

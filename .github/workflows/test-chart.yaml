@@ -544,7 +544,7 @@ jobs:
           secrets='{"id":"azure-secrets","type":"azure_keyvault_secrets","auth_method":"secret","tenant_id":"tenant","client_id":"client","credentialsSecret":{"name":"azure-secrets-credentials","clientSecretKey":"custom-key"}}'
           inline='{"id":"azure-inline","type":"azure_keyvault","auth_method":"secret","client_secret":"example-inline-only"}'
           cert='{"id":"azure-cert","type":"azure_keyvault","auth_method":"certificate","key_path":"/etc/azure/tls.key","certificate_path":"/etc/azure/tls.crt"}'
-          engines="services.kms.cryptoEngines.engines=[$keys,$secrets,$inline,$cert]"
+          engines="services.kms.cryptoEngines.engines=[$keys,$secrets,$cert]"
           workload=$("${render[@]}" --set-json "$engines" --show-only templates/kms-statefulset.yml)
 
           verify_ref() {
@@ -561,10 +561,9 @@ jobs:
           config_map=$("${render[@]}" --set-json "$engines" --show-only templates/kms-configmap.yml)
           grep -Fq 'tenant_id: tenant' <<<"$config_map"
           grep -Fq 'client_id: client' <<<"$config_map"
-          grep -Fq 'client_secret: example-inline-only' <<<"$config_map"
           grep -Fq 'key_path: /etc/azure/tls.key' <<<"$config_map"
-          if grep -Eq 'credentialsSecret|azure-keys|azure-secrets-credentials|custom-key' <<<"$config_map"; then
-            echo "Unexpected Azure Secret reference in the KMS ConfigMap" >&2
+          if grep -Eq 'client_secret:|credentialsSecret|azure-keys|azure-secrets-credentials|custom-key' <<<"$config_map"; then
+            echo "Unexpected Azure credential field in the KMS ConfigMap" >&2
             exit 1
           fi
 
@@ -578,14 +577,21 @@ jobs:
           }
           expect_rejection credentialsSecret --set-json \
             "services.kms.cryptoEngines.engines=[${keys/\"secret\"/\"certificate\"}]"
+          expect_rejection client_secret --set-json "services.kms.cryptoEngines.engines=[$inline]"
+          expect_rejection client_secret --set-json \
+            "services.kms.cryptoEngines.engines=[${inline/azure_keyvault/azure_keyvault_secrets}]"
+          expect_rejection credentialsSecret --set-json \
+            "services.kms.cryptoEngines.engines=[${inline%,\"client_secret\"*}}]"
           expect_rejection client_secret --set-json \
             "services.kms.cryptoEngines.engines=[${keys%?},\"client_secret\":\"example-inline\"}]"
           expect_rejection CLIENT_SECRET --set-json \
-            "services.kms.cryptoEngines.engines=[${keys%?},\"CLIENT_SECRET\":\"example-inline\"}]"
+            "services.kms.cryptoEngines.engines=[${cert%?},\"CLIENT_SECRET\":\"example-inline\"}]"
+          expect_rejection 'use lowercase type' --set-json \
+            "services.kms.cryptoEngines.engines=[${inline/azure_keyvault/AZURE_KEYVAULT}]"
           expect_rejection 'duplicate engine ID' --set-json \
             "services.kms.cryptoEngines.engines=[$keys,${cert/azure-cert/azure-prod.1}]"
           expect_rejection LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1 --set-json \
-            "services.kms.cryptoEngines.engines=[$keys,${inline/azure-inline/azure_prod-1}]"
+            "services.kms.cryptoEngines.engines=[$keys,${secrets/azure-secrets/azure_prod-1}]"
           expect_rejection LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1 --set-json "$engines" --set-json \
             'services.kms.extraEnv=[{"name":"LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1","value":"example-inline"}]'
 
