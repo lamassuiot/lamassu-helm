@@ -347,6 +347,8 @@ services:
       # -- Crypto engine configurations. PKCS#11 engines require `pinSecret`
       #    referencing a key in an existing Kubernetes Secret in the release namespace.
       #    Static AWS engines require `credentialsSecret` and `access_key_id`.
+      #    Azure Key Vault engines with `auth_method: secret` can use `credentialsSecret`
+      #    to read the client secret from an existing Kubernetes Secret.
       #    Inline PKCS#11 PINs, AWS secret access keys, and AWS session tokens are not supported.
       #    Example:
       #      - id: "pkcs11-1"
@@ -358,7 +360,7 @@ services:
       #          key: "user-pin"
       engines:
         - id: "filesystem-1"
-          # filesystem | pkcs11 | hashicorp_vault | aws_kms | aws_secrets_manager
+          # filesystem | pkcs11 | hashicorp_vault | aws_kms | aws_secrets_manager | azure_keyvault | azure_keyvault_secrets
           type: "filesystem"
           metadata:
             prod-ready: "false"

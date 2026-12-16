@@ -463,6 +463,21 @@
       },
       "additionalProperties": false
     },
+    "azureCryptoEngineCredentialsSecret": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        },
+        "clientSecretKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        }
+      },
+      "additionalProperties": false
+    },
     "imagePullSecrets": {
       "type": "array",
       "items": {
@@ -678,8 +693,26 @@
                     }
                   },
                   "else": {
-                    "properties": {
-                      "credentialsSecret": false
+                    "if": {
+                      "required": ["auth_method"],
+                      "properties": {
+                        "type": { "enum": ["azure_keyvault", "azure_keyvault_secrets"] },
+                        "auth_method": { "const": "secret" }
+                      }
+                    },
+                    "then": {
+                      "if": { "required": ["credentialsSecret"] },
+                      "then": {
+                        "properties": {
+                          "client_secret": false,
+                          "credentialsSecret": { "$ref": "#/definitions/azureCryptoEngineCredentialsSecret" }
+                        }
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "credentialsSecret": false
+                      }
                     }
                   }
                 }

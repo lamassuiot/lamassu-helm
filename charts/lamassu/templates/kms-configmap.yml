@@ -3,7 +3,8 @@
 {{- $awsTypes := list "aws_kms" "aws_secrets_manager" -}}
 {{- range $engine := $engines -}}
   {{- $isAWS := has $engine.type $awsTypes -}}
-  {{- /* The backend lowercases config keys before checking AWS authentication. */ -}}
+  {{- $isAzureSecretRef := and $engine.credentialsSecret (has $engine.type (list "azure_keyvault" "azure_keyvault_secrets")) -}}
+  {{- /* The backend lowercases config keys before checking engine authentication. */ -}}
   {{- range $key, $value := $engine -}}
     {{- $lowerKey := lower $key -}}
     {{- if and (eq $lowerKey "type") (kindIs "string" $value) -}}
@@ -14,6 +15,9 @@
     {{- end -}}
     {{- if and $isAWS (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "access_key_id" "secret_access_key" "session_token")) -}}
       {{- fail (printf "AWS crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for secret values." $engine.id $key) -}}
+    {{- end -}}
+    {{- if and $isAzureSecretRef (ne $key $lowerKey) (has $lowerKey (list "id" "type" "auth_method" "client_secret")) -}}
+      {{- fail (printf "Azure crypto engine %q: unsupported config key %q; use lowercase field names and credentialsSecret for the client secret." $engine.id $key) -}}
     {{- end -}}
   {{- end -}}
   {{- if and (eq $engine.type "pkcs11") $engine.pinSecret -}}

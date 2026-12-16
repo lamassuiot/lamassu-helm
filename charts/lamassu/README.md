@@ -328,6 +328,102 @@ the key holding the session token. Restart KMS pods after rotating the Secret.
 If upgrading from inline credentials, follow the
 [AWS crypto engine migration steps](CHANGELOG/3.8.0-%3E4.0.0.md#move-inline-aws-crypto-engine-credentials-to-secrets).
 
+### Azure Key Vault crypto engine credentials
+
+For `azure_keyvault` and `azure_keyvault_secrets` engines using `auth_method: secret`,
+keep the tenant and client IDs in Helm values and put the client secret in an existing
+Kubernetes Secret in the Helm release namespace.
+
+```yaml
+services:
+  kms:
+    cryptoEngines:
+      defaultEngineID: azure-prod.1
+      engines:
+        - id: azure-prod.1
+          type: azure_keyvault
+          vault_url: https://example.vault.azure.net
+          auth_method: secret
+          tenant_id: example-tenant-id
+          client_id: example-client-id
+          credentialsSecret:
+            name: azure-key-vault-credentials
+```
+
+The chart reads the `client_secret` key unless you set `credentialsSecret.clientSecretKey`.
+It injects the Secret reference into the KMS container, not the ConfigMap. Remove any
+inline `client_secret` when using `credentialsSecret`. Restart the KMS pods after
+rotating the Secret so the process picks up the new value.
+
+#### Mount an Azure client certificate and key with kubectl
+
+The chart does not mount Azure certificate Secrets. For an existing Helm release,
+you can patch the KMS workload to mount one read-only. You need a PEM certificate
+registered on the Microsoft Entra application and its matching RSA private key, plus
+permission to create Secrets and patch the KMS workload in the release namespace.
+
+1. Create a TLS Secret from the local files, and look up the KMS workload:
+
+   ```sh
+   NAMESPACE=lamassu
+   RELEASE=lamassu
+
+   kubectl -n "$NAMESPACE" create secret tls azure-kms-client-cert \
+     --cert=./client.crt --key=./client.key
+
+   kubectl -n "$NAMESPACE" get deployment,statefulset \
+     -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=kms" \
+     -o name
+   ```
+
+2. Set `KMS_WORKLOAD` to the exact resource printed above, then patch it and
+   wait for the rollout. This example uses the chart's default pod `fsGroup`
+   to give the non-root KMS process read access to the files.
+
+   ```sh
+   KMS_WORKLOAD=deployment.apps/lamassu-kms
+
+   kubectl -n "$NAMESPACE" patch "$KMS_WORKLOAD" --type=strategic --patch '
+   spec:
+     template:
+       spec:
+         volumes:
+           - name: azure-kms-client-cert
+             secret:
+               secretName: azure-kms-client-cert
+               defaultMode: 288
+         containers:
+           - name: kms
+             volumeMounts:
+               - name: azure-kms-client-cert
+                 mountPath: /etc/lamassuiot/azure-client
+                 readOnly: true
+   '
+
+   kubectl -n "$NAMESPACE" rollout status "$KMS_WORKLOAD"
+   ```
+
+   `288` is decimal for file mode `0440`.
+
+3. In your Helm values, update the Azure engine entry with these fields. Keep
+   its existing `id`, `type`, `vault_url`, `tenant_id`, and `client_id`, and
+   remove any `credentialsSecret` or inline `client_secret`.
+
+   ```yaml
+   auth_method: certificate
+   certificate_path: /etc/lamassuiot/azure-client/tls.crt
+   key_path: /etc/lamassuiot/azure-client/tls.key
+   ```
+
+   Apply the values with your usual Helm upgrade, confirm the mount is still present,
+   and run `kubectl -n "$NAMESPACE" rollout status "$KMS_WORKLOAD"` again. Test an
+   operation against that Azure engine to verify authentication.
+
+The `kubectl` patch is not part of the Helm release. For repeatable deployments,
+apply the same workload patch with a Helm post-renderer. Restart KMS after rotating
+the certificate or key so it reads the new files. Keep private key material out of
+Helm values and ConfigMaps.
+
 ### Fast-lane testing
 
 The fast-lane script installs ESO Fake by default and creates test-only
@@ -443,7 +539,7 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | services.\<svc\>.resources.limits.cpu | string | `"500m"` | Default CPU limit for service containers |
 | services.\<svc\>.resources.limits.memory | string | `"512Mi"` | Default memory limit for service containers |
 | **⚠️ KMS HA Constraint** | | | |
-| — | — | — | `services.kms.replicaCount > 1` and `services.kms.autoscaling.enabled: true` are both blocked when the `filesystem` crypto engine is configured (uses a `ReadWriteOnce` PVC). Switch to an external engine (`hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `pkcs11`) to enable multiple KMS replicas |
+| — | — | — | `services.kms.replicaCount > 1` and `services.kms.autoscaling.enabled: true` are both blocked when the `filesystem` crypto engine is configured (uses a `ReadWriteOnce` PVC). Switch to an external engine (`hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `azure_keyvault`, `azure_keyvault_secrets`, `pkcs11`) to enable multiple KMS replicas |
 | **⚠️ VA HA Constraint** | | | |
 | — | — | — | `services.va.replicaCount > 1` requires `fileStore.type` to be changed from `local` to a shared backend (e.g., S3). With `local`, each replica has its own volume and CRL files are not shared across replicas |
 | **AWS Connector Replicas & Autoscaling** | | | |
@@ -464,7 +560,7 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | — | — | — | `cryptoEngines` must live under `services.kms`; `services.ca.cryptoEngines` is rejected by the schema |
 | services.kms.cryptoEngines.defaultEngineID | string | `"filesystem-1"` | Default crypto engine ID to use |
 | services.kms.cryptoEngines.engines[0].id | string | `"filesystem-1"` | Crypto engine ID |
-| services.kms.cryptoEngines.engines[0].type | string | `"filesystem"` | Engine type: `filesystem`, `pkcs11`, `hashicorp_vault`, `aws_kms`, `aws_secrets_manager` |
+| services.kms.cryptoEngines.engines[0].type | string | `"filesystem"` | Engine type: `filesystem`, `pkcs11`, `hashicorp_vault`, `aws_kms`, `aws_secrets_manager`, `azure_keyvault`, `azure_keyvault_secrets` |
 | services.kms.cryptoEngines.engines[0].storage_directory | string | `"/crypto/fs"` | Storage directory for filesystem engine |
 | services.kms.command | list | `[]` | Optional command override for the KMS container, useful for waiting on a forwarded PKCS#11 socket before launch |
 | services.kms.args | list | `[]` | Optional arguments override for the KMS container |
