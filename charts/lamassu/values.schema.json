@@ -614,6 +614,7 @@
                 "type": "string",
                 "minLength": 1
               },
+              "client_secret": false,
               "pin": {
                 "type": "string"
               },
@@ -653,18 +654,6 @@
                   "properties": {
                     "secret_access_key": false,
                     "session_token": false
-                  }
-                }
-              },
-              {
-                "if": {
-                  "properties": {
-                    "type": { "enum": ["azure_keyvault", "azure_keyvault_secrets"] }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "client_secret": false
                   }
                 }
               },

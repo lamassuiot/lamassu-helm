@@ -587,7 +587,13 @@ jobs:
           expect_rejection CLIENT_SECRET --set-json \
             "services.kms.cryptoEngines.engines=[${cert%?},\"CLIENT_SECRET\":\"example-inline\"}]"
           expect_rejection 'use lowercase type' --set-json \
-            "services.kms.cryptoEngines.engines=[${inline/azure_keyvault/AZURE_KEYVAULT}]"
+            "services.kms.cryptoEngines.engines=[${cert/azure_keyvault/AZURE_KEYVAULT}]"
+          expect_rejection 'use lowercase type' --set-json \
+            "services.kms.cryptoEngines.engines=[${cert/azure_keyvault/azure_keyvault }]"
+          expect_rejection client_secret --set-json \
+            "services.kms.cryptoEngines.engines=[${inline/azure_keyvault/azure_keyvaut}]"
+          expect_rejection 'unsupported config key "TYPE"' --set-json \
+            "services.kms.cryptoEngines.engines=[${keys%?},\"TYPE\":\"pkcs11\"}]"
           expect_rejection 'duplicate engine ID' --set-json \
             "services.kms.cryptoEngines.engines=[$keys,${cert/azure-cert/azure-prod.1}]"
           expect_rejection LAMASSU_AZURE_CLIENT_SECRET_AZURE_PROD_1 --set-json \
