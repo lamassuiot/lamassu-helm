@@ -2,6 +2,8 @@
 
 PKI for Industrial IoT for Kubernetes
 
+For production deployments, see [Hardening a Lamassu Helm deployment](docs/hardening.md).
+
 ## Maintainers
 
 | Name | Email | Url |
