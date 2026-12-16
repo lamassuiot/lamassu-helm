@@ -614,9 +614,10 @@
                 "type": "string",
                 "minLength": 1
               },
-              "pin": {
-                "type": "string"
-              },
+              "client_secret": false,
+              "secret_access_key": false,
+              "session_token": false,
+              "pin": false,
               "pinSecret": {
                 "$ref": "#/definitions/pinSecret"
               }
@@ -632,27 +633,11 @@
                   }
                 },
                 "then": {
-                  "required": ["pinSecret"],
-                  "properties": {
-                    "pin": false
-                  }
+                  "required": ["pinSecret"]
                 },
                 "else": {
                   "not": {
                     "required": ["pinSecret"]
-                  }
-                }
-              },
-              {
-                "if": {
-                  "properties": {
-                    "type": { "enum": ["aws_kms", "aws_secrets_manager"] }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "secret_access_key": false,
-                    "session_token": false
                   }
                 }
               },
@@ -701,12 +686,9 @@
                       }
                     },
                     "then": {
-                      "if": { "required": ["credentialsSecret"] },
-                      "then": {
-                        "properties": {
-                          "client_secret": false,
-                          "credentialsSecret": { "$ref": "#/definitions/azureCryptoEngineCredentialsSecret" }
-                        }
+                      "required": ["credentialsSecret"],
+                      "properties": {
+                        "credentialsSecret": { "$ref": "#/definitions/azureCryptoEngineCredentialsSecret" }
                       }
                     },
                     "else": {
