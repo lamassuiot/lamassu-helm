@@ -31,6 +31,7 @@ ports_render=/tmp/lamassu-network-policy-ports.yaml
 aws_render=/tmp/lamassu-network-policy-aws.yaml
 first_release=/tmp/lamassu-network-policy-first.yaml
 second_release=/tmp/lamassu-network-policy-second.yaml
+envoy_namespace_render=/tmp/lamassu-network-policy-envoy-namespace.yaml
 
 render "$default_render" lamassu
 test "$(policy_count "$default_render")" -eq 9
@@ -47,7 +48,7 @@ for component in ca kms va ui alerts device-manager dms-manager authz; do
        .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-namespace"]
      ] | @tsv' \
     "$default_render")
-  grep -Fxq $'lamassu-test\tlamassu-gateway\tlamassu-test' <<<"$envoy_selectors"
+  grep -Fxq $'envoy-gateway-system\tlamassu-gateway\tlamassu-test' <<<"$envoy_selectors"
 done
 
 test "$(yq -r \
@@ -60,7 +61,16 @@ test "$(yq -r \
      .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-name"],
      .from[0].podSelector.matchLabels["gateway.envoyproxy.io/owning-gateway-namespace"]
    ] | @tsv' "$default_render" |
-  grep -Fxc $'lamassu-test\tlamassu-gateway\tlamassu-test')" -eq 2
+  grep -Fxc $'envoy-gateway-system\tlamassu-gateway\tlamassu-test')" -eq 2
+
+render "$envoy_namespace_render" lamassu \
+  --set networkPolicy.envoyNamespace=custom-envoy-system
+test "$(yq -r \
+  'select(.kind == "NetworkPolicy") |
+   .spec.ingress[] |
+   select(.from[0].namespaceSelector != null) |
+   .from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]' \
+  "$envoy_namespace_render" | grep -Fxc 'custom-envoy-system')" -eq 10
 
 render "$disabled_render" lamassu --set networkPolicy.enabled=false
 assert_no_policies "$disabled_render"

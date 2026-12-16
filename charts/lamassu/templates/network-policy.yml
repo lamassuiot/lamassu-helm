@@ -1,5 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $namespace := .Release.Namespace }}
+{{- $envoyNamespace := .Values.networkPolicy.envoyNamespace }}
 {{- $gateway := include "lamassu.componentName" (dict "root" $ "component" "gateway") }}
 {{- $ca := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}
 {{- $kms := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "kms") }}
@@ -61,7 +62,7 @@ spec:
         {{- if $rule.envoy }}
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $namespace }}
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}
@@ -124,7 +125,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $namespace }}
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}
@@ -135,7 +136,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ $namespace }}
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}

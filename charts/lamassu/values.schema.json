@@ -10,7 +10,8 @@
     "networkPolicy": {
       "type": "object",
       "properties": {
-        "enabled": { "type": "boolean" }
+        "enabled": { "type": "boolean" },
+        "envoyNamespace": { "type": "string", "minLength": 1 }
       },
       "additionalProperties": false
     },

@@ -37,8 +37,10 @@ Ingress isolation is enabled by default with `networkPolicy.enabled: true`. The
 chart renders one release-scoped, ingress-only `NetworkPolicy` for each
 chart-managed Service workload. Rules select both the release and workload, and
 allow only the chart's required same-release callers, the release's Envoy
-Gateway data plane, and the Helm connectivity-test hook. WFX southbound and
-northbound listeners have separate Envoy rules and destination ports.
+Gateway data plane, and the Helm connectivity-test hook. The Envoy data plane
+namespace defaults to `envoy-gateway-system` and can be changed with
+`networkPolicy.envoyNamespace`. WFX southbound and northbound listeners have
+separate Envoy rules and destination ports.
 
 The cluster must use a CNI that enforces Kubernetes NetworkPolicy. Policies are
 additive: other policies in the namespace can grant additional access, but
