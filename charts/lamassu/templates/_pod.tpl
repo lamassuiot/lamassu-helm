@@ -187,6 +187,8 @@ contains only non-secret configuration.
 {{- $svc := .svc | default dict -}}
 {{- $names := dict -}}
 {{- $credentials := include "lamassu.authzCredentials" $root | fromYaml -}}
+{{- $_ := set $names "LAMASSU_AUTHZ_DB_USERNAME" true -}}
+{{- $_ := set $names "LAMASSU_AUTHZ_DB_PASSWORD" true -}}
 {{- range $schema, $credential := $credentials }}
 {{- $envPart := upper (regexReplaceAll "[^[:alnum:]]" $schema "_") -}}
 {{- $_ := set $names (printf "LAMASSU_AUTHZ_CREDENTIALS_%s_USERNAME" $envPart) true -}}
