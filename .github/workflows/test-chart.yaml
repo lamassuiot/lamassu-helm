@@ -262,17 +262,19 @@ jobs:
           grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
             /tmp/lamassu-authz-env-collision-error.txt
 
-          if helm template lamassu charts/lamassu \
-            --namespace lamassu-test \
-            -f charts/lamassu/ci/min-values.yaml \
-            --set-json 'services.authz.extraEnv=[{"name":"LAMASSU_AUTHZ_DB_PASSWORD","value":"conflict"}]' \
-            >/tmp/lamassu-authz-db-env-collision.yaml \
-            2>/tmp/lamassu-authz-db-env-collision-error.txt; then
-            echo "AuthZ extraEnv accepted a generated database credential environment variable"
-            exit 1
-          fi
-          grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
-            /tmp/lamassu-authz-db-env-collision-error.txt
+          for env_name in LAMASSU_AUTHZ_DB_USERNAME LAMASSU_AUTHZ_DB_PASSWORD; do
+            if helm template lamassu charts/lamassu \
+              --namespace lamassu-test \
+              -f charts/lamassu/ci/min-values.yaml \
+              --set-json "services.authz.extraEnv=[{\"name\":\"$env_name\",\"value\":\"conflict\"}]" \
+              >/tmp/lamassu-authz-db-env-collision.yaml \
+              2>/tmp/lamassu-authz-db-env-collision-error.txt; then
+              echo "AuthZ extraEnv accepted generated database credential environment variable $env_name"
+              exit 1
+            fi
+            grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
+              /tmp/lamassu-authz-db-env-collision-error.txt
+          done
 
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
