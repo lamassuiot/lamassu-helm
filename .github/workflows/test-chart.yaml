@@ -250,6 +250,18 @@ jobs:
             grep -Fq "key: \"$secret_key\"" <<<"$env_block"
           done
 
+          if helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set-json 'services.authz.extraEnv=[{"name":"LAMASSU_AUTHZ_CREDENTIALS_PKI_USERNAME","value":"conflict"}]' \
+            >/tmp/lamassu-authz-env-collision.yaml \
+            2>/tmp/lamassu-authz-env-collision-error.txt; then
+            echo "AuthZ extraEnv accepted a generated credential environment variable"
+            exit 1
+          fi
+          grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
+            /tmp/lamassu-authz-env-collision-error.txt
+
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
             -f charts/lamassu/ci/min-values.yaml \
@@ -277,7 +289,7 @@ jobs:
                   usernameKey: login
                   passwordKey: secret
                 authz:
-                  database: authz
+                  database: custom_authz
           EOF
 
           helm template lamassu charts/lamassu \
@@ -288,7 +300,7 @@ jobs:
             select(.kind == "ConfigMap" and .metadata.name == "lamassu-authz-config") |
             .data.config | from_yaml |
             (.credentials.pki.database == "custom_pki" and
-             .credentials.authz.database == "authz")
+             .credentials.authz.database == "custom_authz")
           ' /tmp/lamassu-authz-schema-secret-rendered.yaml >/dev/null
 
           assert_authz_secret_ref() {

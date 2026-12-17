@@ -182,6 +182,23 @@ contains only non-secret configuration.
       key: {{ $root.Values.postgres.passwordKey | quote }}
 {{- end -}}
 
+{{- define "lamassu.validateAuthzCredentialEnv" -}}
+{{- $root := .root | default . -}}
+{{- $svc := .svc | default dict -}}
+{{- $names := dict -}}
+{{- $credentials := include "lamassu.authzCredentials" $root | fromYaml -}}
+{{- range $schema, $credential := $credentials }}
+{{- $envPart := upper (regexReplaceAll "[^[:alnum:]]" $schema "_") -}}
+{{- $_ := set $names (printf "LAMASSU_AUTHZ_CREDENTIALS_%s_USERNAME" $envPart) true -}}
+{{- $_ := set $names (printf "LAMASSU_AUTHZ_CREDENTIALS_%s_PASSWORD" $envPart) true -}}
+{{- end }}
+{{- range $env := $svc.extraEnv }}
+{{- if and $env.name (hasKey $names $env.name) }}
+{{- fail (printf "services.authz.extraEnv defines reserved AuthZ credential environment variable %q. Remove the conflicting entry." $env.name) }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "lamassu.authzCredentialEnv" -}}
 {{- $root := .root | default . -}}
 {{- $names := dict -}}
