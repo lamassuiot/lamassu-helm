@@ -88,6 +88,21 @@ authz_client:
   port: {{ include "lamassu.config.servicePort" (dict "root" . "svcKey" "authz") }}
 {{- end -}}
 
+{{/*
+Resolve Authz schema database mappings after applying the chart defaults and
+user-provided overrides. The explicit values are copied so the merge cannot
+mutate .Values.
+*/}}
+{{- define "lamassu.authzCredentials" -}}
+{{- $authz := .Values.services.authz | default dict -}}
+{{- $defaults := dict
+  "pki" (dict "database" "pki")
+  "authz" (dict "database" ($authz.database | default "authz"))
+-}}
+{{- $explicit := deepCopy ($authz.credentials | default dict) -}}
+{{- toYaml (mergeOverwrite $defaults $explicit) -}}
+{{- end -}}
+
 {{/* OTel traces/logging block, guarded by observability.enabled. Context: chart root ($) */}}
 {{- define "lamassu.config.otel" -}}
 {{- if .Values.observability.enabled }}

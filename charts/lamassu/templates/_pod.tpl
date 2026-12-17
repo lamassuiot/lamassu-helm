@@ -185,7 +185,8 @@ contains only non-secret configuration.
 {{- define "lamassu.authzCredentialEnv" -}}
 {{- $root := .root | default . -}}
 {{- $names := dict -}}
-{{- range $schema, $credential := $root.Values.services.authz.credentials }}
+{{- $credentials := include "lamassu.authzCredentials" $root | fromYaml -}}
+{{- range $schema, $credential := $credentials }}
 {{- $envPart := upper (regexReplaceAll "[^[:alnum:]]" $schema "_") -}}
 {{- if hasKey $names $envPart }}
 {{- fail (printf "authz credential schemas %q and %q produce the same environment variable name" (get $names $envPart) $schema) -}}
