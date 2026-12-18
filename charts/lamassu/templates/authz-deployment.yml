@@ -40,6 +40,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
+            {{- include "lamassu.validateAuthzCredentialEnv" (dict "root" $ "svc" $svc) }}
             {{- include "lamassu.configCredentialEnv" $ | nindent 12 }}
             {{- include "lamassu.authzDatabaseCredentialEnv" $ | nindent 12 }}
             {{- include "lamassu.authzCredentialEnv" $ | nindent 12 }}

@@ -26,16 +26,15 @@ data:
     {{- include "lamassu.config.authzClient" $ | nindent 4 }}
     {{- include "lamassu.config.otel" $ | nindent 4 }}
 
-    {{- if .Values.services.authz.credentials }}
+    {{- $credentials := include "lamassu.authzCredentials" $ | fromYaml }}
     credentials:
-      {{- range $schema, $cred := .Values.services.authz.credentials }}
+      {{- range $schema, $cred := $credentials }}
       {{ $schema }}:
         provider: "postgres"
         hostname: {{ $.Values.postgres.hostname }}
         port: {{ $.Values.postgres.port }}
         database: {{ $cred.database }}
       {{- end }}
-    {{- end }}
 
     {{- if .Values.services.authz.bootstrap }}
     bootstrap:

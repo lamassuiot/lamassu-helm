@@ -220,8 +220,24 @@ accounts or configure the services that consume them.
 
 ### Per-schema Authz credentials
 
-Authz schema credentials use the global PostgreSQL Secret and key names unless
-overridden. A schema can reference a separate Secret:
+The chart configures the `pki` and `authz` schema mappings automatically when
+`services.authz.credentials` is omitted:
+
+```yaml
+services:
+  authz:
+    database: authz
+    credentials:
+      pki:
+        database: pki
+      authz:
+        database: authz
+```
+
+The `authz` schema database follows `services.authz.database`, while the PKI
+schema uses the `pki` database by default. Authz schema credentials use the
+global PostgreSQL Secret and key names unless overridden. A schema can reference
+a separate Secret:
 
 ```yaml
 services:

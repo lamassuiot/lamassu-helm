@@ -221,14 +221,73 @@ jobs:
 
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
-            --set services.authz.credentials.pki.database=pki \
+            -f charts/lamassu/ci/min-values.yaml \
             >/tmp/lamassu-authz-credentials-rendered.yaml
-          grep -q 'name: LAMASSU_AUTHZ_CREDENTIALS_PKI_USERNAME' \
-            /tmp/lamassu-authz-credentials-rendered.yaml
-          grep -q 'name: LAMASSU_AUTHZ_CREDENTIALS_PKI_PASSWORD' \
-            /tmp/lamassu-authz-credentials-rendered.yaml
-          grep -q 'name: LAMASSU_AUTHZ_DB_USERNAME' /tmp/lamassu-authz-credentials-rendered.yaml
-          grep -q 'name: LAMASSU_AUTHZ_DB_PASSWORD' /tmp/lamassu-authz-credentials-rendered.yaml
+          yq -e '
+            select(.kind == "ConfigMap" and .metadata.name == "lamassu-authz-config") |
+            .data.config | from_yaml |
+            (.authz_db.database == "authz" and
+             .credentials.pki.database == "pki" and
+             .credentials.authz.database == "authz")
+          ' /tmp/lamassu-authz-credentials-rendered.yaml >/dev/null
+
+          for env_name in \
+            LAMASSU_AUTHZ_CREDENTIALS_PKI_USERNAME \
+            LAMASSU_AUTHZ_CREDENTIALS_PKI_PASSWORD \
+            LAMASSU_AUTHZ_CREDENTIALS_AUTHZ_USERNAME \
+            LAMASSU_AUTHZ_CREDENTIALS_AUTHZ_PASSWORD; do
+            grep -q "name: $env_name" /tmp/lamassu-authz-credentials-rendered.yaml
+          done
+          for mapping in \
+            LAMASSU_AUTHZ_CREDENTIALS_PKI_USERNAME:username \
+            LAMASSU_AUTHZ_CREDENTIALS_PKI_PASSWORD:password \
+            LAMASSU_AUTHZ_CREDENTIALS_AUTHZ_USERNAME:username \
+            LAMASSU_AUTHZ_CREDENTIALS_AUTHZ_PASSWORD:password; do
+            env_name=${mapping%%:*}
+            secret_key=${mapping#*:}
+            env_block=$(grep -F -A5 -- "- name: $env_name" /tmp/lamassu-authz-credentials-rendered.yaml)
+            grep -Fq 'name: "lamassu-postgres"' <<<"$env_block"
+            grep -Fq "key: \"$secret_key\"" <<<"$env_block"
+          done
+
+          if helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set-json 'services.authz.extraEnv=[{"name":"LAMASSU_AUTHZ_CREDENTIALS_PKI_USERNAME","value":"conflict"}]' \
+            >/tmp/lamassu-authz-env-collision.yaml \
+            2>/tmp/lamassu-authz-env-collision-error.txt; then
+            echo "AuthZ extraEnv accepted a generated credential environment variable"
+            exit 1
+          fi
+          grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
+            /tmp/lamassu-authz-env-collision-error.txt
+
+          for env_name in LAMASSU_AUTHZ_DB_USERNAME LAMASSU_AUTHZ_DB_PASSWORD; do
+            if helm template lamassu charts/lamassu \
+              --namespace lamassu-test \
+              -f charts/lamassu/ci/min-values.yaml \
+              --set-json "services.authz.extraEnv=[{\"name\":\"$env_name\",\"value\":\"conflict\"}]" \
+              >/tmp/lamassu-authz-db-env-collision.yaml \
+              2>/tmp/lamassu-authz-db-env-collision-error.txt; then
+              echo "AuthZ extraEnv accepted generated database credential environment variable $env_name"
+              exit 1
+            fi
+            grep -Fq 'services.authz.extraEnv defines reserved AuthZ credential environment variable' \
+              /tmp/lamassu-authz-db-env-collision-error.txt
+          done
+
+          helm template lamassu charts/lamassu \
+            --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set services.authz.database=custom_authz \
+            >/tmp/lamassu-authz-custom-database-rendered.yaml
+          yq -e '
+            select(.kind == "ConfigMap" and .metadata.name == "lamassu-authz-config") |
+            .data.config | from_yaml |
+            (.authz_db.database == "custom_authz" and
+             .credentials.pki.database == "pki" and
+             .credentials.authz.database == "custom_authz")
+          ' /tmp/lamassu-authz-custom-database-rendered.yaml >/dev/null
 
           cat >/tmp/lamassu-authz-schema-secret-values.yaml <<'EOF'
           postgres:
@@ -239,18 +298,24 @@ jobs:
             authz:
               credentials:
                 pki:
-                  database: pki
+                  database: custom_pki
                   existingSecret: lamassu-authz-pki
                   usernameKey: login
                   passwordKey: secret
                 authz:
-                  database: authz
+                  database: custom_authz
           EOF
 
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
             -f /tmp/lamassu-authz-schema-secret-values.yaml \
             >/tmp/lamassu-authz-schema-secret-rendered.yaml
+          yq -e '
+            select(.kind == "ConfigMap" and .metadata.name == "lamassu-authz-config") |
+            .data.config | from_yaml |
+            (.credentials.pki.database == "custom_pki" and
+             .credentials.authz.database == "custom_authz")
+          ' /tmp/lamassu-authz-schema-secret-rendered.yaml >/dev/null
 
           assert_authz_secret_ref() {
             local env_name="$1" secret_name="$2" secret_key="$3"
