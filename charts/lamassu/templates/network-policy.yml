@@ -1,0 +1,148 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $namespace := .Release.Namespace }}
+{{- $envoyNamespace := .Values.networkPolicy.envoyNamespace }}
+{{- $gateway := include "lamassu.componentName" (dict "root" $ "component" "gateway") }}
+{{- $ca := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}
+{{- $kms := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "kms") }}
+{{- $va := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "va") }}
+{{- $ui := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ui") }}
+{{- $alerts := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "alerts") }}
+{{- $device := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "deviceManager") }}
+{{- $dms := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "dmsManager") }}
+{{- $authz := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "authz") }}
+{{- $wfx := include "lamassu.svc.merged" (dict "root" $ "svcKey" "wfx") | fromYaml }}
+{{- $svcKeys := dict "ca" "ca" "kms" "kms" "va" "va" "ui" "ui" "alerts" "alerts" "device-manager" "deviceManager" "dms-manager" "dmsManager" "authz" "authz" }}
+{{- range $component, $rules := dict
+  "ca" (list
+    (dict "component" "dms-manager" "port" $ca)
+    (dict "component" "device-manager" "port" $ca)
+    (dict "component" "va" "port" $ca)
+    (dict "component" "test" "port" $ca)
+    (dict "envoy" true "port" $ca))
+  "kms" (list
+    (dict "component" "ca" "port" $kms)
+    (dict "component" "va" "port" $kms)
+    (dict "envoy" true "port" $kms))
+  "va" (list (dict "component" "test" "port" $va) (dict "envoy" true "port" $va))
+  "ui" (list (dict "component" "test" "port" $ui) (dict "envoy" true "port" $ui))
+  "alerts" (list (dict "envoy" true "port" $alerts))
+  "device-manager" (list
+    (dict "component" "dms-manager" "port" $device)
+    (dict "component" "test" "port" $device)
+    (dict "envoy" true "port" $device))
+  "dms-manager" (list
+    (dict "component" "test" "port" $dms)
+    (dict "envoy" true "port" $dms))
+  "authz" (list
+    (dict "component" "ca" "port" $authz)
+    (dict "component" "kms" "port" $authz)
+    (dict "component" "va" "port" $authz)
+    (dict "component" "device-manager" "port" $authz)
+    (dict "component" "dms-manager" "port" $authz)
+    (dict "component" "alerts" "port" $authz)
+    (dict "envoy" true "port" $authz))
+}}
+{{- $svc := include "lamassu.svc.merged" (dict "root" $ "svcKey" (get $svcKeys $component)) | fromYaml }}
+{{- if $svc }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lamassu.componentName" (dict "root" $ "component" (printf "%s-network-policy" $component)) }}
+  {{- include "lamassu.resourceMetadata" (dict "root" $ "component" $component) | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+  policyTypes:
+    - Ingress
+  ingress:
+  {{- range $rule := $rules }}
+    - from:
+        {{- if $rule.envoy }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ $namespace }}
+        {{- else }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/component: {{ $rule.component }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $rule.port }}
+  {{- end }}
+{{- if eq $component "ca" }}
+{{- range $connectorID, $instance := $.Values.services.connectors }}
+{{- if eq $instance.type "awsiot" }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/component: aws-connector-{{ $connectorID | replace "aws." "" }}
+      ports:
+        - protocol: TCP
+          port: {{ $ca }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if or (eq $component "device-manager") (eq $component "dms-manager") }}
+{{- range $connectorID, $instance := $.Values.services.connectors }}
+{{- if eq $instance.type "awsiot" }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/component: aws-connector-{{ $connectorID | replace "aws." "" }}
+      ports:
+        - protocol: TCP
+          port: {{ if eq $component "device-manager" }}{{ $device }}{{ else }}{{ $dms }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+---
+{{- end }}
+{{- end }}
+{{- if .Values.services.wfx.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "lamassu.componentName" (dict "root" $ "component" "wfx-network-policy") }}
+  {{- include "lamassu.resourceMetadata" (dict "root" $ "component" "wfx") | nindent 2 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: wfx
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ $namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ $wfx.clientPort }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $envoyNamespace }}
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ $gateway }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ $namespace }}
+      ports:
+        - protocol: TCP
+          port: {{ $wfx.managementPort }}
+{{- end }}
+{{- end }}

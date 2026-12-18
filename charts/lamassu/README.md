@@ -33,6 +33,30 @@ default, use the RuntimeDefault seccomp profile, and drop Linux capabilities.
 The chart leaves affinity and topology spread empty unless configured by the
 operator.
 
+## NetworkPolicy isolation
+
+Ingress isolation is enabled by default with `networkPolicy.enabled: true`. The
+chart renders one release-scoped, ingress-only `NetworkPolicy` for each
+chart-managed Service workload. Rules select both the release and workload, and
+allow only the chart's required same-release callers, the release's Envoy
+Gateway data plane, and the Helm connectivity-test hook. The Envoy data plane
+namespace defaults to `envoy-gateway-system` and can be changed with
+`networkPolicy.envoyNamespace`. WFX southbound and northbound listeners have
+separate Envoy rules and destination ports.
+
+The cluster must use a CNI that enforces Kubernetes NetworkPolicy. Policies are
+additive: other policies in the namespace can grant additional access, but
+cannot remove access granted by these policies. Health probes originate from
+the node rather than a Pod; verify that the selected CNI permits
+node-to-Pod probes when ingress isolation is enabled.
+
+Set `networkPolicy.enabled: false` as an explicit compatibility opt-out when
+existing callers are not represented by the allow-list or the cluster does not
+provide an enforcing CNI. Use the same value for both `helm install` and
+`helm upgrade`; the chart does not infer a lifecycle-dependent default.
+Opting out removes all NetworkPolicies rendered by this chart and therefore
+restores unrestricted ingress to Lamassu Pods.
+
 > **Upgrade notice:** this version changes chart-owned resource names to the
 > release-scoped form `<release>-lamassu-<component>`. StatefulSet PVCs are not
 > renamed by Kubernetes; plan a data migration or bind existing data before an
