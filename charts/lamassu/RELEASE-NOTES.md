@@ -19,6 +19,17 @@
   `gateway.responseOverride.forbidden.enabled` to `false` to keep the previous
   bodies.
 
+- Service-to-service traffic now uses mutual TLS by default
+  (`internalTls.enabled: true`). The chart creates a self-signed service CA,
+  one certificate per service, and one `x509` authz principal per service with
+  the Super Admin policy. Services listen on HTTPS and require client
+  certificates, probes become TCP checks, and the API Gateway reaches them over
+  TLS (`BackendTLSPolicy`, `EnvoyProxy.spec.backendTLS`). cert-manager is now
+  required even with `tls.type: external`, and this needs a lamassuiot release
+  that validates the JWT before the client certificate. Set
+  `internalTls.enabled: false` to keep plain HTTP. See "Internal mutual TLS" in
+  the chart README.
+
 ### Improvements
 
 - Adds standard Helm labels, secure pod defaults, optional ServiceAccount

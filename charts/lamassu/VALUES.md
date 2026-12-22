@@ -57,6 +57,15 @@ Kubernetes: `>=1.24.0-0`
 | gateway.responseOverride.unauthorized | object | `{"body":"{\"error\": \"Unauthorized\"}","contentType":"application/json","enabled":true}` | Rewrite 401 responses with a custom body on routes behind external authorization (auth=external) |
 | global.imagePullPolicy | string | `"Always"` |  |
 | global.imagePullSecrets | list | `[]` | Image pull secrets applied to every Lamassu pod. |
+| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. |
+| internalTls.ca.commonName | string | `"k8s-lamassu-services"` | Common name of the generated service CA. |
+| internalTls.ca.existingSecret | string | `""` | Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it. |
+| internalTls.ca.validityDays | int | `3650` | Validity of the generated service CA, in days. The CA is not rotated automatically. |
+| internalTls.certificate.duration | string | `"8760h"` | Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal. 8760h == 365 days |
+| internalTls.certificate.renewBefore | string | `"720h"` | How long before expiry cert-manager renews a service certificate. 720h == 30 days |
+| internalTls.clusterDomain | string | `"cluster.local"` | DNS suffix of the cluster, used for the fully-qualified names in service certificates. |
+| internalTls.enabled | bool | `true` | Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS. |
+| internalTls.principals.policyIds | list | `["lamassu.a6811b60-5f89-4ce7-badb-78ea234794d3"]` | authz policies granted to every internal service principal. The default is the Super Admin policy, the same access the services had through admin-mode. |
 | migrations.caToKms.enabled | bool | `false` | Enable the CA-to-KMS key migration pre-upgrade hook. Only needed when upgrading from a version prior to 3.7.0. It uses the legacy unscoped `kms-config` ConfigMap while it still exists and falls back to the release-scoped `<chart fullname>-kms-config` (`lamassu-kms-config` when the release is named `lamassu`) once the legacy ConfigMap is gone. |
 | migrations.caToKms.image | string | `"ghcr.io/lamassuiot/lamassu-ca-to-kms-migration:dev-v4"` | Docker image for the CA-to-KMS migration tool |
 | migrations.db.databases | list | `["kms","ca","va","devicemanager","dmsmanager","alerts"]` | Schemas to migrate, in order: one init container each. `kms` must come before `ca`, and `ca` before `va`: their migrations create foreign keys to the previous schema. |

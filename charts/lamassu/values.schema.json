@@ -35,6 +35,39 @@
       },
       "additionalProperties": false
     },
+    "internalTls": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "clusterDomain": { "type": "string", "minLength": 1 },
+        "ca": {
+          "type": "object",
+          "properties": {
+            "commonName": { "type": "string", "minLength": 1 },
+            "validityDays": { "type": "integer", "minimum": 1 },
+            "existingSecret": { "type": "string" },
+            "certificate": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "certificate": {
+          "type": "object",
+          "properties": {
+            "duration": { "type": "string", "minLength": 1 },
+            "renewBefore": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "principals": {
+          "type": "object",
+          "properties": {
+            "policyIds": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "gateway": {
       "type": "object",
       "required": ["className", "ports"],

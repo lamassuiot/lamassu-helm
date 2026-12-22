@@ -72,6 +72,53 @@ amqp:
     secretName: lamassu-amqp-client
 ```
 
+## Internal mutual TLS
+
+By default (`internalTls.enabled: true`) the services of the PKI authenticate
+each other with mutual TLS instead of the `X-Principal-ID: admin-mode` bypass:
+
+- The chart creates a self-signed **service CA** (a Secret generated on first
+  install and reused on upgrades) and a cert-manager `Issuer` backed by it.
+- Every service (`ca`, `kms`, `va`, `device-manager`, `dms-manager`, `alerts`,
+  `authz` and each AWS connector) gets its own certificate whose CN is
+  `k8s:workload:<component>` (for example `k8s:workload:ca`) and whose DNS names
+  are the release-scoped Service name. It is used as the server certificate and
+  as the client certificate of its outgoing calls.
+- Service certificates are ECDSA P-384 (the gateway is configured to offer P-384,
+  not P-256, when it connects to the services).
+- Services listen on HTTPS with `mutual_tls.validation_mode: strict`: a client
+  without a certificate signed by the service CA is rejected in the handshake.
+- The API Gateway reaches the services over TLS too: it presents its own
+  client certificate (`EnvoyProxy.spec.backendTLS`) and verifies each service
+  with a `BackendTLSPolicy`. This includes the `ext_authz` call to `authz`.
+- One `x509` principal per service identity is seeded in authz
+  (`match_mode: cn_and_ca`, pinned to the service CA by fingerprint) with the
+  policies in `internalTls.principals.policyIds`, by default Super Admin.
+- Kubernetes probes become TCP checks, because the kubelet cannot present a
+  client certificate.
+
+Things to know:
+
+- **Requires a lamassuiot release whose identity extractor validates the JWT
+  before the client certificate.** Otherwise the gateway's certificate would be
+  taken as the identity of every user request. Until then, set
+  `internalTls.enabled: false`.
+- This chart cannot remove the `admin-mode` bypass compiled into the services;
+  mTLS provides the transport, the identities and the principals that replace it.
+- Services read their certificate at startup. Renewal (`internalTls.certificate`)
+  needs a pod restart, for example with a Secret reloader.
+- Authz bootstrap never updates an existing principal. If the service CA
+  changes, delete the old `x509:*` principals from authz so they are re-seeded
+  against the new CA. The same applies when the CN changes.
+- Each internal principal is named `<Component> Workload (k8s resource)` (for
+  example `AuthZ Workload (k8s resource)`) and described as
+  `k8s:workload:<component>`. This needs an authz image that supports
+  `description` in bootstrap entries (lamassuiot #941); older images ignore it.
+- Rendering without cluster access (`helm template`, GitOps tools that do not
+  support `lookup`) generates a new CA on every render. Create the CA Secret
+  yourself and set `internalTls.ca.existingSecret` and `internalTls.ca.certificate`.
+- cert-manager must be installed, also when `tls.type` is `external`.
+
 ## Secret management
 
 The chart consumes Kubernetes Secrets in the Lamassu release namespace. Use
@@ -493,6 +540,15 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | tls.certManagerOptions.certSpec.duration | string | `"2160h"` | Certificate validity duration (90 days) |
 | tls.externalOptions.secretName | string | `""` | Secret name for external TLS certificate (must have `tls.crt` and `tls.key` keys) |
 | **Gateway Configuration** | | | |
+| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. |
+| internalTls.ca.commonName | string | `"lamassu-service-ca"` | Common name of the generated service CA. |
+| internalTls.ca.existingSecret | string | `""` | Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it. |
+| internalTls.ca.validityDays | int | `3650` | Validity of the generated service CA, in days. The CA is not rotated automatically. |
+| internalTls.certificate.duration | string | `"8760h"` | Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal. |
+| internalTls.certificate.renewBefore | string | `"720h"` | How long before expiry cert-manager renews a service certificate. |
+| internalTls.clusterDomain | string | `"cluster.local"` | DNS suffix of the cluster, used for the fully-qualified names in service certificates. |
+| internalTls.enabled | bool | `true` | Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS. |
+| internalTls.principals.policyIds | list | `["lamassu.a6811b60-5f89-4ce7-badb-78ea234794d3"]` | authz policies granted to every internal service principal. The default is the Super Admin policy, the same access the services had through admin-mode. |
 | gateway.className | string | `"eg"` | GatewayClass used by the generated Gateway |
 | gateway.addresses | list | `[]` | IP addresses for Envoy Gateway (for non-LoadBalancer scenarios) |
 | gateway.ports.http | int | `80` | HTTP port for the Gateway |

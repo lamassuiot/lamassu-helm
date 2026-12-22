@@ -29,7 +29,7 @@ annotations:
   {{- else if .configmap }}
   {{- $rendered = include (print .root.Template.BasePath "/" .configmap) .root | splitList "\ndata:\n" | rest | join "" }}
   {{- end }}
-  checksum/config: {{ toJson (dict "postgres" .root.Values.postgres "amqp" .root.Values.amqp "auth" .root.Values.auth "observability" .root.Values.observability "service" .svc "configmap" $rendered) | sha256sum }}
+  checksum/config: {{ toJson (dict "postgres" .root.Values.postgres "amqp" .root.Values.amqp "auth" .root.Values.auth "observability" .root.Values.observability "service" .svc "configmap" $rendered "internalTls" (include "lamassu.internalTls.checksumInput" .root)) | sha256sum }}
   {{- include "lamassu.annotations" (dict "root" .root "extra" .svc.podAnnotations) | nindent 2 }}
 {{- end -}}
 
@@ -244,13 +244,23 @@ topologySpreadConstraints:
 {{- end }}
 {{- end -}}
 
-{{/* Named HTTP probe with the standard Kubernetes timing controls. */}}
+{{/*
+Named HTTP probe with the standard Kubernetes timing controls. When "tls" is
+non-empty the workload requires client certificates (internal mTLS), which the
+kubelet cannot present, so the probe checks that the port accepts connections
+instead of calling the HTTP path.
+*/}}
 {{- define "lamassu.httpProbe" -}}
 {{- if .probe.enabled }}
 {{ .name }}:
+  {{- if .tls }}
+  tcpSocket:
+    port: {{ .port }}
+  {{- else }}
   httpGet:
     path: {{ .probe.path }}
     port: {{ .port }}
+  {{- end }}
   initialDelaySeconds: {{ .probe.initialDelaySeconds }}
   periodSeconds: {{ .probe.periodSeconds }}
   timeoutSeconds: {{ .probe.timeoutSeconds }}
