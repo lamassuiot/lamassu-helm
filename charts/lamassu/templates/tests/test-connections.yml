@@ -12,6 +12,10 @@ spec:
   automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
   {{- include "lamassu.globalImagePullSecrets" . | nindent 2 }}
   securityContext:
+    {{- if .Values.internalTls.enabled }}
+    # Lets the non-root curl user read the group-readable certificate files.
+    fsGroup: 65532
+    {{- end }}
     seccompProfile:
       type: RuntimeDefault
   containers:
@@ -21,6 +25,11 @@ spec:
       {{- with .Values.connectivityTest.securityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.internalTls.enabled }}
+      volumeMounts:
+        {{- include "lamassu.internalTls.volumeMount" $ | nindent 8 }}
       {{- end }}
 
       command:
@@ -37,6 +46,11 @@ spec:
                   --silent \
                   --show-error \
                   --fail \
+                  {{- if .Values.internalTls.enabled }}
+                  --cacert {{ include "lamassu.internalTls.mountPath" . }}/ca.crt \
+                  --cert {{ include "lamassu.internalTls.mountPath" . }}/tls.crt \
+                  --key {{ include "lamassu.internalTls.mountPath" . }}/tls.key \
+                  {{- end }}
                   --output /dev/null \
                   "$url"; then
                   echo "successfully validated $url"
@@ -68,10 +82,14 @@ spec:
               echo "successfully validated $url"
           }
 
-          check_service "http://{{ include "lamassu.componentName" (dict "root" $ "component" "ca") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}/health"
-          check_service "http://{{ include "lamassu.componentName" (dict "root" $ "component" "dms-manager") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "dmsManager") }}/health"
-          check_service "http://{{ include "lamassu.componentName" (dict "root" $ "component" "device-manager") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "deviceManager") }}/health"
-          check_service "http://{{ include "lamassu.componentName" (dict "root" $ "component" "va") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "va") }}/health"
+          check_service "{{ ternary "https" "http" .Values.internalTls.enabled }}://{{ include "lamassu.componentName" (dict "root" $ "component" "ca") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}/health"
+          check_service "{{ ternary "https" "http" .Values.internalTls.enabled }}://{{ include "lamassu.componentName" (dict "root" $ "component" "dms-manager") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "dmsManager") }}/health"
+          check_service "{{ ternary "https" "http" .Values.internalTls.enabled }}://{{ include "lamassu.componentName" (dict "root" $ "component" "device-manager") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "deviceManager") }}/health"
+          check_service "{{ ternary "https" "http" .Values.internalTls.enabled }}://{{ include "lamassu.componentName" (dict "root" $ "component" "va") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "va") }}/health"
           check_ui "http://{{ include "lamassu.componentName" (dict "root" $ "component" "ui") }}:{{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ui") }}"
 
+  {{- if .Values.internalTls.enabled }}
+  volumes:
+    {{- include "lamassu.internalTls.volume" (dict "root" $ "component" "connectivity-test") | nindent 4 }}
+  {{- end }}
   restartPolicy: Never

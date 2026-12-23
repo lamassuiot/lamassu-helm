@@ -87,6 +87,24 @@ and verify it before deploying.
   gateway does not encrypt the backend connection. For enrollment flows that
   require mutual TLS, test that enrollment succeeds with a trusted client
   certificate and is rejected without one.
+- **Keep internal mutual TLS enabled.** `internalTls.enabled` (the default)
+  makes every service require a client certificate from the chart's service CA
+  and registers the services as `x509` principals in authz, so service-to-service
+  calls are authenticated and attributable instead of relying on `admin-mode`.
+  Protect the CA Secret (`internalTls.ca.existingSecret` lets you supply your
+  own), restrict who can read the service certificate Secrets, and plan a
+  restart after certificate renewal. A principal's grants, by default Super
+  Admin, apply to anyone holding that service's key.
+- **Restrict who can create cert-manager `Certificate` and `CertificateRequest`
+  resources in the release namespace.** The service CA `Issuer` signs any common
+  name it is asked for, so whoever can create them can obtain a certificate for
+  `k8s:workload:<component>` and act as that service, by default with Super
+  Admin. Treat that permission like read access to the CA key.
+- **Treat a service CA rotation as a revocation.** Replacing the CA does not
+  revoke the old one: authz never updates existing principals, so certificates
+  signed by the old CA keep their access until you delete the old `x509:*`
+  principals and restart authz to re-seed them. If the old key may have leaked,
+  delete them immediately.
 - **Verify reachability after deployment.** From an intended client network,
   check that required endpoints work. From outside the trusted network, check
   that private endpoints are not reachable, including through any separately
