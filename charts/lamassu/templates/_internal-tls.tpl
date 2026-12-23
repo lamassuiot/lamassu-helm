@@ -56,6 +56,9 @@ same CA; genCA would otherwise return a different CA on every call.
 {{- if not (hasKey $root.Values.internalTls "_resolvedCA") -}}
 {{- $cfg := $root.Values.internalTls.ca -}}
 {{- $resolved := dict -}}
+{{- if and $cfg.certificate (not $cfg.existingSecret) -}}
+{{- fail "internalTls.ca.certificate is set without internalTls.ca.existingSecret. The certificate alone cannot sign service certificates: also set internalTls.ca.existingSecret to the Secret holding that CA (keys tls.crt and tls.key), or unset internalTls.ca.certificate to let the chart generate a CA." -}}
+{{- end -}}
 {{- if $cfg.existingSecret -}}
 {{- $cert := $cfg.certificate | default "" -}}
 {{- if not $cert -}}
@@ -82,7 +85,12 @@ same CA; genCA would otherwise return a different CA on every call.
 {{- $_ := set $resolved "generated" true -}}
 {{- end -}}
 {{- $_ := set $resolved "cert" (trim $resolved.cert) -}}
-{{- $der := regexReplaceAll "-----[A-Z ]+-----|\\s" $resolved.cert "" | b64dec -}}
+{{- /* cert-manager signs with, and authz matches on, the first certificate of the PEM; the rest is its chain. */ -}}
+{{- $first := regexFind "-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----" $resolved.cert -}}
+{{- if not $first -}}
+{{- fail "The internal service CA certificate (internalTls.ca) does not contain a PEM CERTIFICATE block." -}}
+{{- end -}}
+{{- $der := regexReplaceAll "-----[A-Z ]+-----|\\s" $first "" | b64dec -}}
 {{- $_ := set $resolved "fingerprint" (printf "SHA256:%s" (sha256sum $der | upper)) -}}
 {{- $_ := set $root.Values.internalTls "_resolvedCA" $resolved -}}
 {{- end -}}

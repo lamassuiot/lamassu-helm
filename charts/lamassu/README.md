@@ -99,17 +99,20 @@ each other with mutual TLS instead of the `X-Principal-ID: admin-mode` bypass:
 
 Things to know:
 
-- **Requires a lamassuiot release whose identity extractor validates the JWT
-  before the client certificate.** Otherwise the gateway's certificate would be
-  taken as the identity of every user request. Until then, set
-  `internalTls.enabled: false`.
-- This chart cannot remove the `admin-mode` bypass compiled into the services;
-  mTLS provides the transport, the identities and the principals that replace it.
+- **Requires images that include lamassuiot #831 and #939.** Without #939 the
+  gateway's certificate is taken as the identity of every user request; without
+  #831 the services do not use the service CA or their certificate when they
+  call `authz`. Only set `internalTls.enabled: false` with older images.
+- **Do not disable it with images that include lamassuiot #942.** They no longer
+  have the `admin-mode` bypass, so without a client certificate every
+  service-to-service call is denied (401/403).
 - Services read their certificate at startup. Renewal (`internalTls.certificate`)
   needs a pod restart, for example with a Secret reloader.
 - Authz bootstrap never updates an existing principal. If the service CA
-  changes, delete the old `x509:*` principals from authz so they are re-seeded
-  against the new CA. The same applies when the CN changes.
+  changes, delete the old `x509:*` principals from authz and restart it so they
+  are re-seeded against the new CA. Until then internal calls are denied and
+  certificates signed by the old CA keep their access. The same applies when the
+  CN changes.
 - Each internal principal is named `<Component> Workload (k8s resource)` (for
   example `AuthZ Workload (k8s resource)`) and described as
   `k8s:workload:<component>`. This needs an authz image that supports
@@ -117,6 +120,7 @@ Things to know:
 - Rendering without cluster access (`helm template`, GitOps tools that do not
   support `lookup`) generates a new CA on every render. Create the CA Secret
   yourself and set `internalTls.ca.existingSecret` and `internalTls.ca.certificate`.
+  If the PEM holds a chain, the CA that signs must come first.
 - cert-manager must be installed, also when `tls.type` is `external`.
 
 ## Secret management
@@ -540,12 +544,12 @@ The complete generated values reference is maintained in [VALUES.md](VALUES.md).
 | tls.certManagerOptions.certSpec.duration | string | `"2160h"` | Certificate validity duration (90 days) |
 | tls.externalOptions.secretName | string | `""` | Secret name for external TLS certificate (must have `tls.crt` and `tls.key` keys) |
 | **Gateway Configuration** | | | |
-| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. |
-| internalTls.ca.commonName | string | `"lamassu-service-ca"` | Common name of the generated service CA. |
+| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. If it holds a chain, the CA that signs must come first. Setting it without `existingSecret` is an error. |
+| internalTls.ca.commonName | string | `"k8s-lamassu-services"` | Common name of the generated service CA. |
 | internalTls.ca.existingSecret | string | `""` | Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it. |
 | internalTls.ca.validityDays | int | `3650` | Validity of the generated service CA, in days. The CA is not rotated automatically. |
-| internalTls.certificate.duration | string | `"8760h"` | Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal. |
-| internalTls.certificate.renewBefore | string | `"720h"` | How long before expiry cert-manager renews a service certificate. |
+| internalTls.certificate.duration | string | `"8760h"` | Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal. 8760h == 365 days |
+| internalTls.certificate.renewBefore | string | `"720h"` | How long before expiry cert-manager renews a service certificate. 720h == 30 days |
 | internalTls.clusterDomain | string | `"cluster.local"` | DNS suffix of the cluster, used for the fully-qualified names in service certificates. |
 | internalTls.enabled | bool | `true` | Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS. |
 | internalTls.principals.policyIds | list | `["lamassu.a6811b60-5f89-4ce7-badb-78ea234794d3"]` | authz policies granted to every internal service principal. The default is the Super Admin policy, the same access the services had through admin-mode. |

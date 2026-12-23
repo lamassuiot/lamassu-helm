@@ -57,7 +57,7 @@ Kubernetes: `>=1.24.0-0`
 | gateway.responseOverride.unauthorized | object | `{"body":"{\"error\": \"Unauthorized\"}","contentType":"application/json","enabled":true}` | Rewrite 401 responses with a custom body on routes behind external authorization (auth=external) |
 | global.imagePullPolicy | string | `"Always"` |  |
 | global.imagePullSecrets | list | `[]` | Image pull secrets applied to every Lamassu pod. |
-| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. |
+| internalTls.ca.certificate | string | `""` | PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. If it holds a chain, the CA that signs must come first. Setting it without `existingSecret` is an error. |
 | internalTls.ca.commonName | string | `"k8s-lamassu-services"` | Common name of the generated service CA. |
 | internalTls.ca.existingSecret | string | `""` | Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it. |
 | internalTls.ca.validityDays | int | `3650` | Validity of the generated service CA, in days. The CA is not rotated automatically. |

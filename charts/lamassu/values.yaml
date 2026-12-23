@@ -44,9 +44,10 @@ tls:
 # Mutual TLS between the Lamassu services. The chart creates a self-signed
 # "service CA", issues one certificate per service from it (cert-manager) and
 # registers each service identity in authz as an x509 principal. Services
-# authenticate to each other with that certificate instead of relying on the
-# `X-Principal-ID: admin-mode` bypass. Requires cert-manager and a lamassuiot
-# release whose identity extractor checks the JWT before the client certificate.
+# authenticate to each other with that certificate, which replaces the former
+# `X-Principal-ID: admin-mode` bypass. Requires cert-manager and images that
+# include lamassuiot #831 and #939. Images that include #942 no longer have the
+# bypass, so their service-to-service calls are denied when this is disabled.
 internalTls:
   # -- Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS.
   enabled: true
@@ -59,7 +60,7 @@ internalTls:
     validityDays: 3650
     # -- Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it.
     existingSecret: ""
-    # -- PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate.
+    # -- PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. If it holds a chain, the CA that signs must come first. Setting it without `existingSecret` is an error.
     certificate: ""
   certificate:
     # -- Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal.

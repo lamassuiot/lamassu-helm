@@ -25,10 +25,11 @@
   the Super Admin policy. Services listen on HTTPS and require client
   certificates, probes become TCP checks, and the API Gateway reaches them over
   TLS (`BackendTLSPolicy`, `EnvoyProxy.spec.backendTLS`). cert-manager is now
-  required even with `tls.type: external`, and this needs a lamassuiot release
-  that validates the JWT before the client certificate. Set
-  `internalTls.enabled: false` to keep plain HTTP. See "Internal mutual TLS" in
-  the chart README.
+  required even with `tls.type: external`, and this needs images that include
+  lamassuiot #831 and #939. Set `internalTls.enabled: false` only with older
+  images: those that include #942 removed the `admin-mode` bypass and deny
+  service-to-service calls without a client certificate. See "Internal mutual
+  TLS" in the chart README.
 
 ### Improvements
 
