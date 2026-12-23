@@ -45,9 +45,9 @@ tls:
 # "service CA", issues one certificate per service from it (cert-manager) and
 # registers each service identity in authz as an x509 principal. Services
 # authenticate to each other with that certificate, which replaces the former
-# `X-Principal-ID: admin-mode` bypass. Requires cert-manager and images that
-# include lamassuiot #831 and #939. Images that include #942 no longer have the
-# bypass, so their service-to-service calls are denied when this is disabled.
+# `X-Principal-ID: admin-mode` bypass. Requires cert-manager and service images
+# that support internal mTLS. Images without the bypass deny service-to-service
+# calls when this is disabled.
 internalTls:
   # -- Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS.
   enabled: true
