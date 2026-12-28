@@ -1,0 +1,6 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $port := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "authz") }}
+{{- include "lamassu.networkPolicy.header" (dict "root" $ "component" "authz") }}
+{{- include "lamassu.networkPolicy.sameReleaseIngress" (dict "root" $ "port" $port "callers" (list "ca" "kms" "va" "device-manager" "dms-manager" "alerts")) | trim | nindent 4 }}
+{{- include "lamassu.networkPolicy.envoyIngress" (dict "root" $ "port" $port) | nindent 4 }}
+{{- end }}

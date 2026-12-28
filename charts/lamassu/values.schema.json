@@ -7,6 +7,14 @@
     "fullnameOverride": { "type": "string" },
     "commonLabels": { "$ref": "#/definitions/stringMap" },
     "commonAnnotations": { "$ref": "#/definitions/stringMap" },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "envoyNamespace": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
     "global": {
       "type": "object",
       "properties": {
