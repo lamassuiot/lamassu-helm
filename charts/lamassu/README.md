@@ -42,6 +42,10 @@ namespace defaults to `envoy-gateway-system` and can be changed with
 `networkPolicy.envoyNamespace`. WFX southbound and northbound listeners have
 separate Envoy rules and destination ports.
 
+Each workload's allow-list lives in its `templates/<component>-network-policy.yml`
+file. The [shared policy helpers](templates/_network-policy.tpl) render the
+common policy structure and caller selectors.
+
 The cluster must use a CNI that enforces Kubernetes NetworkPolicy. Policies are
 additive: other policies in the namespace can grant additional access, but
 cannot remove access granted by these policies. Health probes originate from
