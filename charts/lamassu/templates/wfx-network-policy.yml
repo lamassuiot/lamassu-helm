@@ -1,0 +1,6 @@
+{{- if and .Values.networkPolicy.enabled .Values.services.wfx.enabled }}
+{{- $svc := include "lamassu.svc.merged" (dict "root" $ "svcKey" "wfx") | fromYaml }}
+{{- include "lamassu.networkPolicy.header" (dict "root" $ "component" "wfx") }}
+{{- include "lamassu.networkPolicy.envoyIngress" (dict "root" $ "port" $svc.clientPort) | nindent 4 }}
+{{- include "lamassu.networkPolicy.envoyIngress" (dict "root" $ "port" $svc.managementPort) | nindent 4 }}
+{{- end }}

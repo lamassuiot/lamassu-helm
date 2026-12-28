@@ -1,0 +1,9 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $port := include "lamassu.config.servicePort" (dict "root" $ "svcKey" "dmsManager") }}
+{{- include "lamassu.networkPolicy.header" (dict "root" $ "component" "dms-manager") }}
+{{- include "lamassu.networkPolicy.sameReleaseIngress" (dict "root" $ "port" $port "callers" (list "test")) | trim | nindent 4 }}
+{{- include "lamassu.networkPolicy.envoyIngress" (dict "root" $ "port" $port) | nindent 4 }}
+{{- with (include "lamassu.networkPolicy.awsIoTIngress" (dict "root" $ "port" $port) | trim) }}
+{{- . | nindent 4 }}
+{{- end }}
+{{- end }}
