@@ -768,6 +768,7 @@ jobs:
             --namespace lamassu-test \
             --set tls.type=external \
             --set tls.externalOptions.secretName=provided-tls \
+            --set internalTls.enabled=false \
             >/tmp/lamassu-external-tls.yaml
 
           kubeconform -strict -summary -ignore-missing-schemas \
@@ -796,9 +797,102 @@ jobs:
           helm template lamassu charts/lamassu \
             --namespace lamassu-test \
             --set tls.type=certManager \
+            --set internalTls.enabled=false \
             >/tmp/lamassu-certmanager-tls.yaml
           test "$(grep -c 'apiVersion: cert-manager.io/v1' /tmp/lamassu-certmanager-tls.yaml)" -eq 4
           test "$(gateway_tls_secret /tmp/lamassu-certmanager-tls.yaml)" = "lamassu-downstream-tls"
+
+      - name: Verify internal mutual TLS resources
+        if: steps.list-changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+
+          helm template lamassu charts/lamassu --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml >/tmp/lamassu-mtls.yaml
+          kubeconform -strict -summary -ignore-missing-schemas \
+            -kubernetes-version 1.29.0 /tmp/lamassu-mtls.yaml
+
+          # One certificate per service (7), the gateway client and the helm test pod.
+          certificates=$(awk '/^kind: Certificate$/ {n++} END {print n+0}' /tmp/lamassu-mtls.yaml)
+          # Downstream CA + downstream gateway certificate are the other two.
+          test "$certificates" -eq 11
+
+          # Every service serves HTTPS and requires client certificates, and none
+          # keeps an unauthenticated service client.
+          for template in ca-configmap.yml kms-configmap.yml va-configmap.yaml \
+            device-manager-configmap.yml dms-manager-configmap.yml \
+            alert-configmap.yml authz-configmap.yml; do
+            config=$(helm template lamassu charts/lamassu --namespace lamassu-test \
+              -f charts/lamassu/ci/min-values.yaml --show-only "templates/${template}")
+            grep -q 'validation_mode: strict' <<<"$config"
+            if grep -q 'auth_mode: noauth' <<<"$config"; then
+              echo "$template still has an unauthenticated service client"
+              exit 1
+            fi
+          done
+
+          # The service CA in the Secret, the trust ConfigMap and the authz
+          # bootstrap principals must all be the same certificate.
+          ca_b64=$(awk '/^kind: Secret$/ {s=1} s && /tls.crt:/ {print $2; exit}' /tmp/lamassu-mtls.yaml)
+          fingerprint=$(printf '%s' "$ca_b64" | base64 -d | openssl x509 -outform DER | sha256sum | cut -d' ' -f1 | tr a-f A-F)
+          test "$(grep -c "value: SHA256:${fingerprint}" /tmp/lamassu-mtls.yaml)" -eq 14
+          bundle_fingerprint=$(awk '/^  ca.crt: \|/ {f=1; next} f && /^    / {sub(/^    /, ""); print; next} f {exit}' \
+            /tmp/lamassu-mtls.yaml | openssl x509 -outform DER | sha256sum | cut -d' ' -f1 | tr a-f A-F)
+          test "$bundle_fingerprint" = "$fingerprint"
+
+          # Probes cannot present a client certificate: every probe of every
+          # service that requires one must be a TCP check.
+          for template in ca-deployment.yml kms-statefulset.yml va-statefulset.yml \
+            device-manager-deployment.yml dms-manager-deployment.yml \
+            alerts-deployment.yml authz-deployment.yml; do
+            workload=$(helm template lamassu charts/lamassu --namespace lamassu-test \
+              -f charts/lamassu/ci/min-values.yaml --show-only "templates/${template}")
+            if grep -q 'httpGet:' <<<"$workload"; then
+              echo "$template has an HTTP probe on a port that requires a client certificate"
+              exit 1
+            fi
+            test "$(grep -c 'tcpSocket:' <<<"$workload")" -eq 3
+          done
+
+          # Bring-your-own CA needs the certificate when rendering offline.
+          if helm template lamassu charts/lamassu --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set internalTls.ca.existingSecret=my-ca >/tmp/mtls-byo.log 2>&1; then
+            echo "existingSecret without certificate unexpectedly rendered"
+            exit 1
+          fi
+          grep -q 'internalTls.ca.certificate' /tmp/mtls-byo.log
+
+          # A CA file with a chain pins the first certificate, the one that signs.
+          for ca in signing root; do
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ca" \
+              -keyout /dev/null -out "/tmp/mtls-$ca.pem" 2>/dev/null
+          done
+          cat /tmp/mtls-signing.pem /tmp/mtls-root.pem >/tmp/mtls-chain.pem
+          signing_fingerprint=$(openssl x509 -in /tmp/mtls-signing.pem -outform DER | sha256sum | cut -d' ' -f1 | tr a-f A-F)
+          helm template lamassu charts/lamassu --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set internalTls.ca.existingSecret=my-ca \
+            --set-file internalTls.ca.certificate=/tmp/mtls-chain.pem >/tmp/mtls-chain.yaml
+          test "$(grep -c "value: SHA256:${signing_fingerprint}" /tmp/mtls-chain.yaml)" -eq 14
+
+          # A certificate without its Secret must not fall back to a generated CA.
+          if helm template lamassu charts/lamassu --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set-file internalTls.ca.certificate=/tmp/mtls-signing.pem >/tmp/mtls-orphan.log 2>&1; then
+            echo "internalTls.ca.certificate without existingSecret unexpectedly rendered"
+            exit 1
+          fi
+          grep -q 'set without internalTls.ca.existingSecret' /tmp/mtls-orphan.log
+
+          # Disabled: plain HTTP, no certificates, no internal principals.
+          helm template lamassu charts/lamassu --namespace lamassu-test \
+            -f charts/lamassu/ci/min-values.yaml \
+            --set internalTls.enabled=false >/tmp/lamassu-nomtls.yaml
+          if grep -Eq 'x509:lamassu|validation_mode: strict|kind: BackendTLSPolicy' /tmp/lamassu-nomtls.yaml; then
+            echo "internal mTLS resources rendered while disabled"
+            exit 1
+          fi
 
       - name: Verify browser terminal authorization resources
         if: steps.list-changed.outputs.changed == 'true'

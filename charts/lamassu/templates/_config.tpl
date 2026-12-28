@@ -9,6 +9,7 @@ helpers on purpose.
 Common server/openapi header. Context dict:
   logsLevel    top-level `logs.level` value
   healthCheck  server.health_check value; key is omitted entirely if unset
+  tls          non-empty to serve HTTPS and require client certificates (internal mTLS)
   port         service listen port
   sse          `sse_enabled` value; key is omitted entirely if unset (device-manager only)
 */}}
@@ -23,7 +24,18 @@ server:
   {{- end }}
   listen_address: "0.0.0.0"
   port: {{ .port }}
+  {{- if .tls }}
+  protocol: "https"
+  cert_file: {{ include "lamassu.internalTls.mountPath" . }}/tls.crt
+  key_file: {{ include "lamassu.internalTls.mountPath" . }}/tls.key
+  authentication:
+    mutual_tls:
+      enabled: true
+      validation_mode: strict
+      ca_cert_file: {{ include "lamassu.internalTls.mountPath" . }}/ca.crt
+  {{- else }}
   protocol: "http" #http | https
+  {{- end }}
 {{- if hasKey . "sse" }}
 
 sse_enabled: {{ .sse | default false }}
@@ -78,14 +90,36 @@ storage:
   port: {{ .Values.postgres.port }}
 {{- end -}}
 
-{{/* Authz client block, used by every service that enforces authorization checks. Context: chart root ($) */}}
-{{- define "lamassu.config.authzClient" -}}
-authz_client:
+{{/*
+Client block for a call to another Lamassu service. With internal mTLS enabled the
+call goes over HTTPS and is authenticated with the caller's own certificate;
+otherwise it is plain HTTP without authentication. Context dict:
+  root       chart root ($)
+  key        config section name, e.g. "ca_client"
+  component  component name of the callee, e.g. "device-manager"
+  svcKey     key of the callee under `services`, e.g. "deviceManager"
+*/}}
+{{- define "lamassu.config.serviceClient" -}}
+{{ .key }}:
   log_level: debug
+  {{- if include "lamassu.internalTls.enabled" .root }}
+  auth_mode: mtls
+  protocol: https
+  ca_cert_file: {{ include "lamassu.internalTls.mountPath" .root }}/ca.crt
+  mtls_options:
+    cert_file: {{ include "lamassu.internalTls.mountPath" .root }}/tls.crt
+    key_file: {{ include "lamassu.internalTls.mountPath" .root }}/tls.key
+  {{- else }}
   auth_mode: noauth
   protocol: http
-  hostname: {{ include "lamassu.componentName" (dict "root" . "component" "authz") }}
-  port: {{ include "lamassu.config.servicePort" (dict "root" . "svcKey" "authz") }}
+  {{- end }}
+  hostname: {{ include "lamassu.componentName" (dict "root" .root "component" .component) }}
+  port: {{ include "lamassu.config.servicePort" (dict "root" .root "svcKey" .svcKey) }}
+{{- end -}}
+
+{{/* Authz client block, used by every service that enforces authorization checks. Context: chart root ($) */}}
+{{- define "lamassu.config.authzClient" -}}
+{{ include "lamassu.config.serviceClient" (dict "root" . "key" "authz_client" "component" "authz" "svcKey" "authz") }}
 {{- end -}}
 
 {{/*

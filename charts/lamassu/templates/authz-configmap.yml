@@ -11,7 +11,7 @@ metadata:
   {{- include "lamassu.resourceMetadata" (dict "root" $ "component" "authz" "extraAnnotations" $extraAnnotations) | nindent 2 }}
 data:
   config: |
-    {{- include "lamassu.config.header" (dict "logsLevel" "debug" "healthCheck" false "port" $svc.port) | nindent 4 }}
+    {{- include "lamassu.config.header" (dict "logsLevel" "debug" "healthCheck" false "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 4 }}
 
     {{- include "lamassu.config.eventbus" (dict "root" $ "key" "subscriber_event_bus") | nindent 4 }}
 
@@ -36,9 +36,10 @@ data:
         database: {{ $cred.database }}
       {{- end }}
 
-    {{- if .Values.services.authz.bootstrap }}
+    {{- $bootstrap := include "lamassu.authzBootstrap" $ }}
+    {{- if $bootstrap }}
     bootstrap:
-      {{ .Values.services.authz.bootstrap | toYaml | nindent 6 | trim }}
+      {{- $bootstrap | nindent 6 }}
     {{- end }}
 
     preload_dir: /etc/lamassuiot/authz/preload

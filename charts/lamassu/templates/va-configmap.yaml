@@ -6,7 +6,7 @@ metadata:
   {{- include "lamassu.resourceMetadata" (dict "root" $ "component" "va") | nindent 2 }}
 data:
   config: |
-    {{- include "lamassu.config.header" (dict "logsLevel" "info" "port" $svc.port) | nindent 4 }}
+    {{- include "lamassu.config.header" (dict "logsLevel" "info" "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 4 }}
 
     {{- if eq .Values.services.va.fileStore.type "local" }}
     filesystem_storage:
@@ -36,18 +36,8 @@ data:
 
     {{- include "lamassu.config.storage" $ | nindent 4 }}
 
-    kms_client:
-      log_level: debug
-      auth_mode: noauth
-      protocol: http
-      hostname: {{ include "lamassu.componentName" (dict "root" $ "component" "kms") }}
-      port: {{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "kms") }}
+    {{- include "lamassu.config.serviceClient" (dict "root" $ "key" "kms_client" "component" "kms" "svcKey" "kms") | nindent 4 }}
 
-    ca_client:
-      log_level: debug
-      auth_mode: "noauth"
-      protocol: "http"
-      hostname: {{ include "lamassu.componentName" (dict "root" $ "component" "ca") | quote }}
-      port: {{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}
+    {{- include "lamassu.config.serviceClient" (dict "root" $ "key" "ca_client" "component" "ca" "svcKey" "ca") | nindent 4 }}
     {{- include "lamassu.config.authzClient" $ | nindent 4 }}
     {{- include "lamassu.config.otel" $ | nindent 4 }}

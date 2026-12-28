@@ -261,9 +261,9 @@ spec:
             {{- end }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- include "lamassu.httpProbe" (dict "name" "livenessProbe" "probe" $svc.livenessProbe "port" $svc.port) | nindent 10 }}
-          {{- include "lamassu.httpProbe" (dict "name" "readinessProbe" "probe" $svc.readinessProbe "port" $svc.port) | nindent 10 }}
-          {{- include "lamassu.httpProbe" (dict "name" "startupProbe" "probe" $svc.startupProbe "port" $svc.port) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "livenessProbe" "probe" $svc.livenessProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "readinessProbe" "probe" $svc.readinessProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "startupProbe" "probe" $svc.startupProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
           {{- with $svc.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -285,6 +285,7 @@ spec:
             - name: golang-engine-storage
               mountPath: /crypto/fs
             {{- include "lamassu.amqpVolumeMounts" $ | nindent 12 }}
+            {{- include "lamassu.internalTls.volumeMount" $ | nindent 12 }}
           ports:
             - containerPort: {{ $svc.port }}
       restartPolicy: Always
@@ -309,6 +310,7 @@ spec:
           emptyDir: {}
         {{- end }}
         {{- include "lamassu.amqpVolumes" $ | nindent 8 }}
+        {{- include "lamassu.internalTls.volume" (dict "root" $ "component" "kms") | nindent 8 }}
   {{- if $hasFilesystemEngine }}
   # volumeClaimTemplates is immutable, so it only carries the selector labels:
   # a chart version bump or a commonLabels change must not alter it.

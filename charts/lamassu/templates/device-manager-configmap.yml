@@ -6,7 +6,7 @@ metadata:
   {{- include "lamassu.resourceMetadata" (dict "root" $ "component" "device-manager") | nindent 2 }}
 data:
   config: |
-    {{- include "lamassu.config.header" (dict "logsLevel" "debug" "healthCheck" false "port" $svc.port "sse" $svc.sseEnabled) | nindent 4 }}
+    {{- include "lamassu.config.header" (dict "logsLevel" "debug" "healthCheck" false "port" $svc.port "sse" $svc.sseEnabled "tls" (include "lamassu.internalTls.enabled" $)) | nindent 4 }}
 
     {{- include "lamassu.config.eventbus" (dict "root" $ "key" "subscriber_event_bus") | nindent 4 }}
 
@@ -16,11 +16,6 @@ data:
 
     {{- include "lamassu.config.storage" $ | nindent 4 }}
 
-    ca_client:
-      log_level: debug
-      auth_mode: noauth
-      protocol: http
-      hostname: {{ include "lamassu.componentName" (dict "root" $ "component" "ca") }}
-      port: {{ include "lamassu.config.servicePort" (dict "root" $ "svcKey" "ca") }}
+    {{- include "lamassu.config.serviceClient" (dict "root" $ "key" "ca_client" "component" "ca" "svcKey" "ca") | nindent 4 }}
     {{- include "lamassu.config.authzClient" $ | nindent 4 }}
     {{- include "lamassu.config.otel" $ | nindent 4 }}

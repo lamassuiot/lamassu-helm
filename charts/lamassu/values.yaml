@@ -41,6 +41,38 @@ tls:
   externalOptions:
     # -- Secret name for the TLS certificate to be used for the API Gateway (the secret at least must have `tls.crt` and `tls.key` keys)
     secretName: ""
+# Mutual TLS between the Lamassu services. The chart creates a self-signed
+# "service CA", issues one certificate per service from it (cert-manager) and
+# registers each service identity in authz as an x509 principal. Services
+# authenticate to each other with that certificate, which replaces the former
+# `X-Principal-ID: admin-mode` bypass. Requires cert-manager and service images
+# that support internal mTLS. Images without the bypass deny service-to-service
+# calls when this is disabled.
+internalTls:
+  # -- Serve every Lamassu service over HTTPS with strict client-certificate validation, authenticate service-to-service calls with mTLS, and make the API Gateway reach the services over mTLS.
+  enabled: true
+  # -- DNS suffix of the cluster, used for the fully-qualified names in service certificates.
+  clusterDomain: cluster.local
+  ca:
+    # -- Common name of the generated service CA.
+    commonName: k8s-lamassu-services
+    # -- Validity of the generated service CA, in days. The CA is not rotated automatically.
+    validityDays: 3650
+    # -- Use your own CA instead of generating one: name of an existing Secret in the release namespace with the CA certificate and private key (`tls.crt` and `tls.key`). cert-manager signs the service certificates with it.
+    existingSecret: ""
+    # -- PEM of the CA certificate in `existingSecret`. Optional when the chart can read the Secret from the cluster; required when rendering without cluster access (`helm template`, GitOps tools), because authz principals are pinned to this certificate. If it holds a chain, the CA that signs must come first. Setting it without `existingSecret` is an error.
+    certificate: ""
+  certificate:
+    # -- Validity of each service certificate. Services read their certificate at startup, so restart them (for example with a Secret reloader) after renewal.
+    # 8760h == 365 days
+    duration: 8760h
+    # -- How long before expiry cert-manager renews a service certificate.
+    # 720h == 30 days
+    renewBefore: 720h
+  principals:
+    # -- authz policies granted to every internal service principal. The default is the Super Admin policy, the same access the services had through admin-mode.
+    policyIds:
+      - "lamassu.a6811b60-5f89-4ce7-badb-78ea234794d3"
 gateway:
   # -- GatewayClass used by the generated Gateway.
   className: eg

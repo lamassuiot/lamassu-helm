@@ -13,6 +13,21 @@ spec:
         # without a local proxy pod. Pin Cluster so the gateway IP is reachable
         # through any node.
         externalTrafficPolicy: Cluster
+  {{- if .Values.internalTls.enabled }}
+  # Client certificate the gateway presents to the Lamassu services, which
+  # require mutual TLS (see internalTls).
+  backendTLS:
+    clientCertificateRef:
+      kind: Secret
+      name: {{ include "lamassu.internalTls.secretName" (dict "root" $ "component" "gateway-client") }}
+    # Envoy only offers X25519 and P-256 by default and rejects a server
+    # certificate on any other curve (BAD_ECC_CERT / "illegal parameter"). The
+    # service certificates are ECDSA P-384, so P-384 must be offered; P-256 is
+    # deliberately not offered.
+    ecdhCurves:
+      - X25519
+      - P-384
+  {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

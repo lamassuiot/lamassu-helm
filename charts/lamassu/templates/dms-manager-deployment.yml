@@ -83,9 +83,9 @@ spec:
           {{- with $svc.extraEnv }}
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- include "lamassu.httpProbe" (dict "name" "livenessProbe" "probe" $svc.livenessProbe "port" $svc.port) | nindent 10 }}
-          {{- include "lamassu.httpProbe" (dict "name" "readinessProbe" "probe" $svc.readinessProbe "port" $svc.port) | nindent 10 }}
-          {{- include "lamassu.httpProbe" (dict "name" "startupProbe" "probe" $svc.startupProbe "port" $svc.port) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "livenessProbe" "probe" $svc.livenessProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "readinessProbe" "probe" $svc.readinessProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
+          {{- include "lamassu.httpProbe" (dict "name" "startupProbe" "probe" $svc.startupProbe "port" $svc.port "tls" (include "lamassu.internalTls.enabled" $)) | nindent 10 }}
           {{- with $svc.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -98,6 +98,7 @@ spec:
             - name: cert-output
               mountPath: /shared
             {{- include "lamassu.amqpVolumeMounts" $ | nindent 12 }}
+            {{- include "lamassu.internalTls.volumeMount" $ | nindent 12 }}
           ports:
             - containerPort: {{ $svc.port }}
       restartPolicy: Always
@@ -123,3 +124,4 @@ spec:
         - name: cert-output
           emptyDir: {}
         {{- include "lamassu.amqpVolumes" $ | nindent 8 }}
+        {{- include "lamassu.internalTls.volume" (dict "root" $ "component" "dms-manager") | nindent 8 }}

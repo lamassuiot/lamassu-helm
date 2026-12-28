@@ -32,9 +32,10 @@ data:
     preload_dir: /etc/lamassuiot/authz/preload
     # This Job is one-shot: it migrates the authz schema and seeds bootstrap
     # principals, but never serves requests, so there is nothing to authenticate
-    {{- if $authz.bootstrap }}
+    {{- $bootstrap := include "lamassu.authzBootstrap" $ }}
+    {{- if $bootstrap }}
     bootstrap:
-      {{ $authz.bootstrap | toYaml | nindent 6 | trim }}
+      {{- $bootstrap | nindent 6 }}
     {{- end }}
 ---
 {{- end }}

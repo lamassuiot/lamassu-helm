@@ -11,26 +11,11 @@ logs:
 
 {{- include "lamassu.config.eventbus" (dict "root" .root "key" "subscriber_dlq_event_bus" "dlq" true) | nindent 0 }}
 
-dms_manager_client:
-  log_level: debug
-  auth_mode: noauth
-  protocol: http
-  hostname: {{ include "lamassu.componentName" (dict "root" .root "component" "dms-manager") }}
-  port: {{ include "lamassu.config.servicePort" (dict "root" .root "svcKey" "dmsManager") }}
+{{- include "lamassu.config.serviceClient" (dict "root" .root "key" "dms_manager_client" "component" "dms-manager" "svcKey" "dmsManager") | nindent 0 }}
 
-device_manager_client:
-  log_level: debug
-  auth_mode: noauth
-  protocol: http
-  hostname: {{ include "lamassu.componentName" (dict "root" .root "component" "device-manager") }}
-  port: {{ include "lamassu.config.servicePort" (dict "root" .root "svcKey" "deviceManager") }}
+{{- include "lamassu.config.serviceClient" (dict "root" .root "key" "device_manager_client" "component" "device-manager" "svcKey" "deviceManager") | nindent 0 }}
 
-ca_client:
-  log_level: debug
-  auth_mode: noauth
-  protocol: http
-  hostname: {{ include "lamassu.componentName" (dict "root" .root "component" "ca") }}
-  port: {{ include "lamassu.config.servicePort" (dict "root" .root "svcKey" "ca") }}
+{{- include "lamassu.config.serviceClient" (dict "root" .root "key" "ca_client" "component" "ca" "svcKey" "ca") | nindent 0 }}
 
 connector_id: {{ .connectorID }}
 aws_config:

@@ -1,0 +1,28 @@
+{{- if .Values.internalTls.enabled }}
+{{- /*
+The API Gateway reaches every Lamassu service over TLS: it presents its own
+client certificate (signed by the service CA) and verifies the service
+certificate against the service CA.
+*/}}
+{{- $services := dict "ca" "ca" "kms" "kms" "va" "va" "device-manager" "deviceManager" "dms-manager" "dmsManager" "alerts" "alerts" "authz" "authz" }}
+{{- range $component := keys $services | sortAlpha }}
+{{- $name := include "lamassu.componentName" (dict "root" $ "component" $component) }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: {{ include "lamassu.componentName" (dict "root" $ "component" (printf "%s-backend-tls" $component)) }}
+  {{- include "lamassu.resourceMetadata" (dict "root" $ "component" $component) | nindent 2 }}
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ $name }}
+  validation:
+    hostname: {{ $name }}
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: {{ include "lamassu.internalTls.caConfigMapName" $ }}
+---
+{{- end }}
+{{- end }}
